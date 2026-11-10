@@ -494,6 +494,10 @@ export default function DriverHomeScreen() {
 
               if (nextTodayEarnings > 0) setTodayEarnings(nextTodayEarnings);
               setSettlementBlocked(isBlocked);
+              if (isBlocked) {
+                setIsOnline(false);
+                apiService.setDriverStatus('offline').catch(() => undefined);
+              }
               // Overdue lock must only show the overdue amount, matching the Wallet screen!
               setSettlementOutstanding(isBlocked ? nextOverdueTotal : nextGrandTotal);
               setTodayRemittanceDue(nextTodayRemittanceDue);
@@ -633,6 +637,13 @@ export default function DriverHomeScreen() {
         console.warn('[DRIVER-HOME] Cannot check active rides - driverId is null');
       }
 
+      if (value && settlementBlocked) {
+        setIsOnline(false);
+        setRemittanceModalAmount(settlementOutstanding);
+        setRemittanceModalVisible(true);
+        setTogglingOnline(false);
+        return;
+      }
       if (!value) setIsOnline(false);
       const result = await apiService.setDriverStatus(value ? 'online' : 'offline');
       const nextStatus = String(result?.status || '').toLowerCase();

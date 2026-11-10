@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   StyleSheet,
   StatusBar,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -65,12 +66,16 @@ const countDriverRideStats = (rides: any[]) => {
 
 export default function DriverProfileScreen() {
   const router = useRouter();
-  const { logout, clearCache, user } = useAuth();
+  const { logout, user } = useAuth();
   const { theme, mode, toggleTheme } = useTheme();
 
   const [profileData, setProfileData] = useState<ProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showLogout, setShowLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => () => { mountedRef.current = false; }, []);
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const { isSubscribed, isLoading: notifLoading, error: notifError, toggleSubscription } = usePushNotificationToggle();
@@ -169,12 +174,33 @@ export default function DriverProfileScreen() {
   };
 
   const handleLogout = async () => {
+    if (loggingOut) return;
+
+    setShowLogout(false);
+    setLoggingOut(true);
+
+    // Leave for the login screen FIRST, while the session is still intact. Clearing
+    // the session first is what used to drop the app on "Unmatched Route": the driver
+    // stack's auth guard fired mid-teardown and redirected to a route that no longer
+    // exists. One frame of the overlay is enough for the spinner to paint.
+    await new Promise<void>((resolve) => setTimeout(() => resolve(), 120));
+
     try {
-      if (clearCache) await clearCache();
-      await logout();
       router.replace('/auth/login-new');
+    } catch (navigationError) {
+      console.warn('❌ [DRIVER-PROFILE] Could not navigate to login before logout:', navigationError);
+    }
+
+    try {
+      // Push unregister, server session close, cache wipe and WS teardown run in the
+      // background now — the user is already on the login screen watching this.
+      await logout();
     } catch (e) {
-      Alert.alert('Error', 'Logout failed');
+      // logout() clears local state even when the server call fails, so the user is
+      // signed out either way; only a hard failure reaches here.
+      console.warn('❌ [DRIVER-PROFILE] Logout finished with an error:', e);
+    } finally {
+      if (mountedRef.current) setLoggingOut(false);
     }
   };
 
@@ -183,7 +209,6 @@ export default function DriverProfileScreen() {
       setDeletingAccount(true);
       setShowDeleteAccount(false);
       await apiService.delete('/user/account');
-      if (clearCache) await clearCache();
       await logout();
       router.replace('/auth/welcome');
     } catch (error) {
@@ -544,6 +569,26 @@ export default function DriverProfileScreen() {
         onDismiss={dismissUpdate}
         onDownload={async () => setShowUpdateModal(false)}
       />
+
+      <Modal
+        visible={loggingOut}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => undefined}
+      >
+        <View style={styles.logoutOverlay}>
+          <View style={[styles.logoutOverlayCard, { backgroundColor: theme.colors.surface }]}>
+            <ActivityIndicator size="large" color={BRAND.primary} />
+            <Text style={[styles.logoutOverlayTitle, { color: theme.colors.textPrimary }]}>
+              Signing you out…
+            </Text>
+            <Text style={[styles.logoutOverlaySubtitle, { color: theme.colors.textSecondary }]}>
+              Taking you to the login screen
+            </Text>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -668,4 +713,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   versionText: { textAlign: 'center', fontSize: 11, fontWeight: '600', marginTop: 14, marginBottom: 24 },
+  logoutOverlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    paddingHorizontal: 32,
+  },
+  logoutOverlayCard: {
+    alignItems: 'center',
+    paddingVertical: 26,
+    paddingHorizontal: 28,
+    borderRadius: 18,
+    gap: 10,
+    minWidth: 210,
+  },
+  logoutOverlayTitle: { fontSize: 15, fontWeight: '800' },
+  logoutOverlaySubtitle: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
 });

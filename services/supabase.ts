@@ -295,7 +295,7 @@ class SupabaseService {
     return withManualOff.data;
   }
 
-  async getAvailableRides(driverLatitude: number, driverLongitude: number, radiusKm: number = 10) {
+  async getAvailableRides(driverLatitude: number, driverLongitude: number, radiusKm: number = 10, limit: number = 20) {
     // For now, get all pending/dispatched rides
     // In production, you can add PostGIS geospatial queries or simple bounding box filtering
     const { data, error } = await this.supabase
@@ -319,7 +319,7 @@ class SupabaseService {
       .in('status', ['pending', 'dispatched'])
       .is('driver_id', null)
       .order('created_at', { ascending: false })
-      .limit(20);
+      .limit(limit);
 
     if (error) throw error;
     
@@ -465,9 +465,50 @@ class SupabaseService {
         users:rider_id (first_name, last_name, profile_picture_url)
       `)
       .eq('driver_id', driverId)
-      .in('status', ['completed', 'accepted', 'in_progress'])
-      .order('completed_at', { ascending: false })
+      // Cancelled rides are part of a driver's history too — leaving them out
+      // made past trips silently disappear from the History tab.
+      .in('status', ['completed', 'cancelled', 'accepted', 'in_progress'])
+      // completed_at is null for anything that never completed, so order by when
+      // the ride was created and let the caller sort by completed_at where present.
+      .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
+
+    if (error) throw error;
+    return data || [];
+  }
+
+  /**
+   * Every ride this driver has ever been attached to, in any status.
+   * Used by the "All" tab so completed/cancelled/active rides are never hidden
+   * by a status filter or a page limit.
+   */
+  async getDriverAllRides(driverId: string, limit: number = 200) {
+    if (!driverId) return [];
+    const { data, error } = await this.supabase
+      .from('rides')
+      .select(`
+        id,
+        rider_id,
+        pickup_zone,
+        pickup_description,
+        destination_zone,
+        destination_description,
+        fare_amount,
+        driver_earnings,
+        platform_fee,
+        seats_booked,
+        distance_km,
+        duration_minutes,
+        status,
+        pickup_time,
+        completed_at,
+        created_at,
+        rating,
+        users:rider_id (first_name, last_name, profile_picture_url)
+      `)
+      .eq('driver_id', driverId)
+      .order('created_at', { ascending: false })
+      .limit(limit);
 
     if (error) throw error;
     return data || [];
@@ -518,6 +559,43 @@ class SupabaseService {
 
     return ridesWithUsers;
   }
+
+  async acceptRide(rideId: string, driverUserId: string) {
+    const { data: driver } = await this.supabase
+      .from('drivers')
+      .select('id')
+      .eq('user_id', driverUserId)
+      .single();
+    if (!driver?.id) throw new Error('Driver profile not found');
+
+    const { data: activeRides } = await this.supabase
+      .from('rides')
+      .select('id')
+      .eq('driver_id', driver.id)
+      .in('status', ['accepted', 'in_progress']);
+    if (activeRides && activeRides.length > 0) {
+      throw new Error('You already have an active ride.');
+    }
+
+    const { data: updatedRide, error } = await this.supabase
+      .from('rides')
+      .update({ driver_id: driver.id, status: 'accepted', updated_at: new Date().toISOString() })
+      .eq('id', rideId)
+      .in('status', ['pending', 'dispatched'])
+      .is('driver_id', null)
+      .select('*')
+      .maybeSingle();
+    if (error) throw error;
+    if (!updatedRide) throw new Error('Ride no longer available');
+
+    await this.supabase
+      .from('drivers')
+      .update({ availability_status: 'busy', updated_at: new Date().toISOString() })
+      .eq('id', driver.id);
+
+    return { success: true, ride: updatedRide };
+  }
+
   async getDriverDetails(userId: string) {
     try {
       const { data: driver, error: driverError } = await this.supabase

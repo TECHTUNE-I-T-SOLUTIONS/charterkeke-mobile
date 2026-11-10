@@ -22,10 +22,26 @@ class AuthService {
 
   async initialize(): Promise<void> {
     try {
+      let accessToken: string | null = null;
+      let refreshToken: string | null = null;
+
       const storedTokens = await SecureStore.getItemAsync('tokens');
       if (storedTokens) {
-        const { accessToken, refreshToken } = JSON.parse(storedTokens);
-        await this.setTokens(accessToken, refreshToken);
+        try {
+          const parsed = JSON.parse(storedTokens);
+          accessToken = parsed?.accessToken ?? null;
+          refreshToken = parsed?.refreshToken ?? null;
+        } catch {
+          // Corrupt blob — fall through to the individual keys below.
+        }
+      }
+
+      // Older installs only wrote the individual keys, so restore from those too.
+      if (!accessToken) accessToken = await SecureStore.getItemAsync('authToken');
+      if (!refreshToken) refreshToken = await SecureStore.getItemAsync('refreshToken');
+
+      if (accessToken) {
+        await this.setTokens(accessToken, refreshToken ?? '');
       }
 
       const cachedUser = await cacheService.getUser();
@@ -76,36 +92,40 @@ class AuthService {
     await SecureStore.setItemAsync('authToken', accessToken);
     await SecureStore.setItemAsync('refreshToken', refreshToken);
 
-    // Try to decode JWT to get expiry time
+    // The server is the authority on whether this session is still alive: it
+    // answers 401, and the API layer refreshes (or signs the user out) from there.
+    // Reading a short-lived JWT `exp` here used to expire the *local* session
+    // long before the server did, which is what kept forcing a fresh login.
+    this.tokenExpiryTime = Date.now() + SESSION_LIFESPAN_MS;
+
     try {
       const decoded = jwtDecode<TokenPayload>(accessToken);
-      this.tokenExpiryTime = decoded.exp * 1000;
-    } catch (decodeError) {
-      // The backend mobile token is an opaque base64 token. Keep it long-lived locally;
-      // the server still validates the user account on every request.
-      this.tokenExpiryTime = Date.now() + SESSION_LIFESPAN_MS;
-      console.log('Using 2-year token expiry for non-JWT token');
+      console.log(
+        `[AUTH-SERVICE] Session stored (server token exp: ${new Date(decoded.exp * 1000).toISOString()}, local session kept for 2 years)`
+      );
+    } catch {
+      console.log('[AUTH-SERVICE] Session stored (opaque token, kept for 2 years)');
     }
   }
 
   async logout(): Promise<void> {
     try {
+      // First, call the server logout endpoint to clean up backend resources
+      // (push subscriptions, etc.) before clearing local state.
       await apiService.logout();
-      console.log('✅ [AUTH-SERVICE] Logout API call successful');
     } catch (error) {
-      console.warn('⚠️  [AUTH-SERVICE] Logout API error (continuing with local logout):', error);
-      // Don't re-throw - let local logout proceed
-    } finally {
-      // Always clear local state, regardless of API success/failure
-      this.currentUser = null;
-      this.accessToken = null;
-      this.refreshToken = null;
-      await SecureStore.deleteItemAsync('tokens');
-      await SecureStore.deleteItemAsync('authToken');
-      await SecureStore.deleteItemAsync('refreshToken');
-      await cacheService.clearUser();
-      console.log('✅ [AUTH-SERVICE] Local user data cleared');
+      console.warn('⚠️  [AUTH-SERVICE] Server logout failed; proceeding with local cleanup only.', error);
     }
+
+    // Clear local session data regardless of server call success/failure.
+    this.currentUser = null;
+    this.accessToken = null;
+    this.refreshToken = null;
+    await SecureStore.deleteItemAsync('tokens');
+    await SecureStore.deleteItemAsync('authToken');
+    await SecureStore.deleteItemAsync('refreshToken');
+    await cacheService.clearUser();
+    console.log('✅ [AUTH-SERVICE] Local user data cleared');
   }
 
   getCurrentUser(): any {

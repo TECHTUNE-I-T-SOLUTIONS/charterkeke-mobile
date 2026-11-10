@@ -553,7 +553,7 @@ export default function RatingScreen() {
       {/* Scrollable Content */}
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: verticalScale(24) }}
+        contentContainerStyle={{ paddingBottom: verticalScale(64) }}
         scrollEnabled={true}
       >
         {/* Driver Information Card */}
@@ -874,7 +874,7 @@ export default function RatingScreen() {
               }}>
                 WHAT DID YOU LIKE?
               </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: scale(8) }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: scale(4) }}>
                 {feedbackTags.map((tag) => (
                   <TouchableOpacity
                     key={tag.id}
@@ -883,7 +883,7 @@ export default function RatingScreen() {
                     style={{
                       paddingHorizontal: scale(12),
                       paddingVertical: verticalScale(8),
-                      borderRadius: 6,
+                      borderRadius: 16,
                       borderWidth: 2,
                       borderColor: tags.includes(tag.id) ? colors.primary : colors.border,
                       backgroundColor: tags.includes(tag.id) ? colors.primary + '15' : 'transparent',

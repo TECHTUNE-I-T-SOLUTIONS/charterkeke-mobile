@@ -9,6 +9,7 @@ import {
   StyleSheet,
   StatusBar,
   PanResponder,
+  Dimensions,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +23,7 @@ import { supabaseService } from '@/services/supabase';
 import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
 import { useRideHistory } from '@/hooks/useLocationCache';
 import CancelRideModal from '@/components/CancelRideModal';
+const scale = (size: number) => (Dimensions.get('window').width / 375) * size;
 
 // Cancellation policy constants
 const CANCELLATION_PENALTY_PERCENT = 0.30; // 30% of fare
@@ -233,25 +235,30 @@ export default function RidesHistoryScreen() {
                     </TouchableOpacity>
                   )}
                   {ride.status === 'completed' && (
-                    <TouchableOpacity 
-                      onPress={() => router.push({ 
-                        pathname: '/rider/rating', 
-                        params: { 
-                          rideId: ride.id,
-                          driverId: ride.driver_id
-                        } 
-                      } as any)}
-                      style={{
-                        backgroundColor: BRAND.primary,
-                        paddingHorizontal: 12,
-                        paddingVertical: 6,
-                        borderRadius: 6,
-                      }}
-                    >
-                      <Text style={{ color: '#000', fontWeight: '600', fontSize: 12 }}>
-                        Rate Driver
-                      </Text>
-                    </TouchableOpacity>
+                    <View style={[
+                      styles.completedAction,
+                      { marginBottom: ride === filteredRides[filteredRides.length - 1] ? 0 : scale(12) }
+                    ]}>
+                      <TouchableOpacity
+                        onPress={() => router.push({
+                          pathname: '/rider/rating',
+                          params: {
+                            rideId: ride.id,
+                            driverId: ride.driver_id
+                          }
+                        } as any)}
+                        style={{
+                          backgroundColor: BRAND.primary,
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: 6,
+                        }}
+                      >
+                        <Text style={{ color: '#000', fontWeight: '600', fontSize: 12 }}>
+                          Rate Driver
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   )}
                 </View>
               </TouchableOpacity>
@@ -286,7 +293,7 @@ const styles = StyleSheet.create({
   tab: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 100, borderWidth: 1 },
   tabText: { fontSize: 12, fontWeight: '600' },
   swipeArea: { flex: 1 },
-  listContent: { paddingHorizontal: 20, paddingBottom: 40, gap: 16 },
+  listContent: { paddingHorizontal: 20, paddingBottom: 68, gap: 16 },
   emptyState: { padding: 40, alignItems: 'center' },
   emptyText: { marginTop: 16 },
   rideCard: { borderRadius: 16, borderWidth: 1, padding: 16 },
@@ -303,4 +310,5 @@ const styles = StyleSheet.create({
   addressText: { fontSize: 14, fontWeight: '500' },
   cardFooter: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, borderTopWidth: 1 },
   dateText: { fontSize: 12 },
+  completedAction: { backgroundColor: BRAND.primary, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, marginBottom: scale(8) },
 });

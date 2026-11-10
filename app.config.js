@@ -25,11 +25,10 @@ module.exports = ({ config }) => {
     plugins: [
       ['expo-router', {}],
       './plugins/with-androidx-support-excludes.js',
-      './plugins/droptrack-live-wrapper.js',
       [
         '@rnmapbox/maps',
         {
-          RNMapboxMapsVersion: '11.24.2',
+          RNMapboxMapsVersion: '11.33.0',
           RNMapboxMapsDownloadToken:
             (process.env.MAPBOX_SECRET_TOKEN && !process.env.MAPBOX_SECRET_TOKEN.startsWith('$')
               ? process.env.MAPBOX_SECRET_TOKEN

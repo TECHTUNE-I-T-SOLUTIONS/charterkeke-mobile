@@ -7,9 +7,9 @@ import {
   Dimensions,
   TouchableOpacity,
   Animated,
+  Easing,
   StatusBar,
 } from 'react-native';
-import { Video } from 'expo-av';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -18,37 +18,44 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@context/ThemeContext';
 import { ThemeToggle } from '@components/ThemeToggle';
 import { BRAND } from '@utils/colors';
-import { logVideoError } from '@utils/videoErrorHandler';
 
 const { width } = Dimensions.get('window');
 const scale = (size: number) => (width / 375) * size;
+
+// Feature definitions for the cards
+const features = [
+  {
+    id: 1,
+    title: 'Ride as a Rider',
+    description: 'Set your pickup and destination - we find the nearest available keke',
+    icon: 'map-marker',
+  },
+  {
+    id: 2,
+    title: 'Drive as a Driver',
+    description: 'Accept ride requests and earn on your schedule',
+    icon: 'car',
+  },
+];
 
 export default function AuthChoiceScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const [userName, setUserName] = useState<string>('');
-  const [videoError, setVideoError] = useState(false);
-  
-  const fadeAnim = useState(new Animated.Value(0))[0];
-  const slideAnim = useState(new Animated.Value(20))[0];
-  const logoFloat = useRef(new Animated.Value(0)).current;
-  const logoPulse = useRef(new Animated.Value(1)).current;
-  const orb1Y = useRef(new Animated.Value(0)).current;
-  const orb2Y = useRef(new Animated.Value(0)).current;
-  const orb1Scale = useRef(new Animated.Value(1)).current;
-  const orb2Scale = useRef(new Animated.Value(1)).current;
-  const buttonPulse = useRef(new Animated.Value(1)).current;
-  const shimmerX = useRef(new Animated.Value(-1)).current;
-  const videoRef = useRef<Video>(null);
 
-  // Load user name and animations
+  // UseRef-based animations (fix: was incorrectly using useState for Animated.Value)
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(20)).current;
+
+  // Load user name and start animations
   useEffect(() => {
     // Fade and slide animations
-    Animated.parallel([
+    const entrance = Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 800,
+        duration: 700,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.spring(slideAnim, {
@@ -57,7 +64,8 @@ export default function AuthChoiceScreen() {
         friction: 8,
         useNativeDriver: true,
       }),
-    ]).start();
+    ]);
+    entrance.start();
 
     // Load user name
     const loadUserName = async () => {
@@ -72,212 +80,142 @@ export default function AuthChoiceScreen() {
       }
     };
     loadUserName();
-  }, []);
 
-  // All animations
-  useEffect(() => {
-    // Logo floating animation
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(logoFloat, {
-          toValue: -8,
-          duration: 3000,
-          useNativeDriver: true,
-        }),
-        Animated.timing(logoFloat, {
-          toValue: 0,
-          duration: 3000,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-
-    // Logo pulse animation
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(logoPulse, {
-          toValue: 1.03,
-          duration: 2500,
-          useNativeDriver: true,
-        }),
-        Animated.timing(logoPulse, {
-          toValue: 1,
-          duration: 2500,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-
-    // Orb 1 animation
-    Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(orb1Y, {
-            toValue: -16,
-            duration: 5000,
-            useNativeDriver: true,
-          }),
-          Animated.timing(orb1Y, {
-            toValue: 0,
-            duration: 5000,
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.timing(orb1Scale, {
-            toValue: 1.15,
-            duration: 5000,
-            useNativeDriver: true,
-          }),
-          Animated.timing(orb1Scale, {
-            toValue: 1,
-            duration: 5000,
-            useNativeDriver: true,
-          }),
-        ]),
-      ])
-    ).start();
-
-    // Orb 2 animation
-    Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(orb2Y, {
-            toValue: 18,
-            duration: 6000,
-            useNativeDriver: true,
-          }),
-          Animated.timing(orb2Y, {
-            toValue: 0,
-            duration: 6000,
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.timing(orb2Scale, {
-            toValue: 0.9,
-            duration: 6000,
-            useNativeDriver: true,
-          }),
-          Animated.timing(orb2Scale, {
-            toValue: 1,
-            duration: 6000,
-            useNativeDriver: true,
-          }),
-        ]),
-      ])
-    ).start();
-
-    // Button pulse animation
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(buttonPulse, {
-          toValue: 1.02,
-          duration: 2000,
-          useNativeDriver: true,
-        }),
-        Animated.timing(buttonPulse, {
-          toValue: 1,
-          duration: 2000,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-
-    // Shimmer animation
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(shimmerX, {
-          toValue: 1,
-          duration: 2200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(shimmerX, {
-          toValue: -1,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-  }, []);
+    return () => entrance.stop();
+  }, [fadeAnim, slideAnim]);
 
   const handleSignup = () => router.push('/auth/signup-new');
   const handleLogin = () => router.push('/auth/login-new');
 
   const isLight = theme.mode === 'light';
 
+  // Mode-aware type scale: light mode needs deeper inks to stay legible
+  const headlineColor = isLight ? '#B4530A' : theme.colors.moving;
+  const bodyColor = isLight ? '#4B5563' : theme.colors.textSecondary;
+  const footnoteColor = isLight ? '#6B7280' : 'rgba(255, 255, 255, 0.55)';
+
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+    <View style={[{ flex: 1, backgroundColor: theme.colors.background }]}>
       <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
       <ThemeToggle top={insets.top + 16} right={20} />
 
-      {/* Video Background */}
+      {/* Backdrop veil: lightens in light mode instead of dimming to grey */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={
+          isLight
+            ? ['rgba(255, 248, 238, 0.75)', 'rgba(255, 255, 255, 0.92)', '#FFFFFF']
+            : ['rgba(0, 0, 0, 0.45)', 'rgba(0, 0, 0, 0.72)', 'rgba(0, 0, 0, 0.88)']
+        }
+        locations={[0, 0.55, 1]}
+        style={StyleSheet.absoluteFill}
+      />
 
-      {/* Dark Overlay - more dimmed for better readability */}
-      <View style={[styles.videoOverlay]} />
+      <View style={{ flex: 1, paddingTop: insets.top + 56, paddingHorizontal: scale(24), paddingBottom: scale(32) }}>
 
-      <View style={[styles.content, { paddingTop: insets.top + 60 }]}>
-        
         {/* Brand Area */}
-        <Animated.View style={[styles.brandArea, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
+        <Animated.View style={{ flex: 1, justifyContent: 'center', opacity: fadeAnim, transform: [{ translateY: slideAnim }], alignItems: 'center', marginBottom: scale(28) }}>
           <Image
             source={require('@assets/charter keke.png')}
-            style={styles.logo}
+            style={{ width: scale(100), height: scale(100), borderRadius: scale(26), borderWidth: scale(3.5), borderColor: BRAND.primary }}
             resizeMode="contain"
           />
-          <Text style={[styles.title, { color: theme.colors.moving }]}>
-            {userName ? `Welcome,\n${userName}!` : "Let's Get\nStarted"}
+          <Text style={{ fontSize: scale(34), fontWeight: '800', letterSpacing: 0.2, color: headlineColor, textAlign: 'center', marginTop: scale(20), marginBottom: scale(12) }}>
+            {userName ? `Welcome,\n${userName}!` : 'Let\'s Get\nStarted'}
           </Text>
-          <Text style={[styles.subtitle, { color: theme.colors.moving }]}>
-            {userName 
-              ? 'Ready for your next ride?' 
+          <Text style={{ fontSize: scale(15), lineHeight: scale(21), fontWeight: '500', color: bodyColor, textAlign: 'center', maxWidth: '88%' }}>
+            {userName
+              ? 'Ready for your next ride?'
               : 'Join the community of riders and drivers moving effortlessly through the city.'}
           </Text>
         </Animated.View>
 
         {/* Action Area */}
-        <Animated.View style={[styles.actionArea, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
-          
-          {/* Sign Up Button (Primary) */}
-          <TouchableOpacity
-            style={styles.primaryButton}
-            activeOpacity={0.9}
-            onPress={handleSignup}
-          >
-            <LinearGradient
-              colors={[BRAND.primary, '#E68200']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.primaryGradient}
-            >
-              <View>
-                <Text style={styles.primaryBtnTitle}>Create Account</Text>
-                <Text style={styles.primaryBtnSubtitle}>New to Charter Keke?</Text>
-              </View>
-              <View style={styles.iconCircle}>
-                <MaterialCommunityIcons name="arrow-right" size={20} color={BRAND.primary} />
-              </View>
-            </LinearGradient>
-          </TouchableOpacity>
+        <Animated.View style={[{ opacity: fadeAnim, transform: [{ translateY: slideAnim }], gap: scale(14) }]}>
 
-          {/* Login Button (Secondary) */}
+          {/* Create Account (primary) — glow wrapper carries the shadow so the
+              gradient itself can keep rounded corners and clip cleanly */}
+          <View
+            style={{
+              borderRadius: scale(18),
+              backgroundColor: BRAND.primary,
+              shadowColor: BRAND.primary,
+              shadowOffset: { width: 0, height: 10 },
+              shadowOpacity: isLight ? 0.32 : 0.5,
+              shadowRadius: isLight ? 14 : 20,
+              elevation: isLight ? 8 : 14,
+            }}
+          >
+            <TouchableOpacity activeOpacity={0.9} onPress={handleSignup} accessibilityRole="button">
+              <LinearGradient
+                colors={['#FFAE3D', '#FF9101', '#E98200']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{
+                  borderRadius: scale(18),
+                  overflow: 'hidden',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingVertical: scale(16),
+                  paddingHorizontal: scale(20),
+                }}
+              >
+                <View>
+                  <Text style={{ color: '#0A0A0A', fontSize: scale(17), fontWeight: '800', letterSpacing: 0.2 }}>
+                    Create Account
+                  </Text>
+                  <Text style={{ color: 'rgba(10,10,10,0.62)', fontSize: scale(12.5), fontWeight: '500', marginTop: 2 }}>
+                    New to Charter Keke?
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    width: scale(38),
+                    height: scale(38),
+                    borderRadius: scale(19),
+                    backgroundColor: '#FFFFFF',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                  }}
+                >
+                  <MaterialCommunityIcons name="arrow-right" size={20} color={BRAND.primary} />
+                </View>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+
+          {/* Login (secondary) */}
           <TouchableOpacity
-            style={[styles.secondaryButton, { 
-              borderColor: isLight ? '#E5E5E5' : '#333',
-              backgroundColor: isLight ? '#FAFAFA' : '#121212'
-            }]}
+            style={{
+              borderColor: isLight ? '#E5E7EB' : '#2A2E35',
+              backgroundColor: isLight ? '#FFFFFF' : '#121212',
+              borderWidth: 1,
+              borderRadius: scale(18),
+              paddingVertical: scale(18),
+              paddingHorizontal: scale(20),
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              shadowColor: '#000',
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: isLight ? 0.06 : 0,
+              shadowRadius: 10,
+              elevation: isLight ? 2 : 0,
+            }}
             activeOpacity={0.7}
             onPress={handleLogin}
+            accessibilityRole="button"
           >
             <View>
-              <Text style={[styles.secondaryBtnTitle, { color: theme.colors.textPrimary }]}>Login</Text>
-              <Text style={[styles.secondaryBtnSubtitle, { color: theme.colors.textSecondary }]}>Welcome back!</Text>
+              <Text style={{ color: theme.colors.textPrimary, fontSize: scale(17), fontWeight: '700' }}>Login</Text>
+              <Text style={{ color: bodyColor, fontSize: scale(12.5), fontWeight: '500', marginTop: 2 }}>Welcome back!</Text>
             </View>
-            <MaterialCommunityIcons name="login" size={24} color={theme.colors.textPrimary} />
+            <MaterialCommunityIcons name="login" size={22} color={theme.colors.textPrimary} />
           </TouchableOpacity>
 
-          <View style={styles.termsContainer}>
-            <Text style={[styles.termsText, { color: theme.colors.textTertiary }]}>
+          <View style={{ marginTop: scale(10), alignItems: 'center' }}>
+            <Text style={{ color: footnoteColor, textAlign: 'center', fontSize: scale(11), lineHeight: scale(15.5) }}>
               By continuing, you agree to our Terms of Service and Privacy Policy.
             </Text>
           </View>
@@ -291,102 +229,96 @@ export default function AuthChoiceScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#FFFFFF',
   },
   bgGraphicContainer: {
     ...StyleSheet.absoluteFillObject,
     zIndex: -1,
     overflow: 'hidden',
   },
-  video: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  videoOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-  },
   gradientSpot: {
     position: 'absolute',
-    top: -width * 0.5,
-    right: -width * 0.2,
-    width: width,
-    height: width,
-    borderRadius: width,
+    top: -width * 0.3,
+    right: -width * 0.3,
+    width: width * 1.6,
+    height: width * 1.6,
+    borderRadius: width * 0.8,
+    borderWidth: 2,
+    borderColor: BRAND.primary,
+    opacity: 0.3,
   },
   orb: {
     position: 'absolute',
     borderRadius: 999,
   },
   orbOne: {
-    width: width * 0.7,
-    height: width * 0.7,
-    top: -width * 0.2,
-    left: -width * 0.25,
-  },
-  orbTwo: {
     width: width * 0.5,
     height: width * 0.5,
+    top: -width * 0.15,
+    left: -width * 0.1,
+    backgroundColor: BRAND.primary,
+  },
+  orbTwo: {
+    width: width * 0.4,
+    height: width * 0.5,
     bottom: width * 0.1,
-    right: -width * 0.2,
+    right: -width * 0.1,
+    backgroundColor: '#E68200',
   },
   content: {
     flex: 1,
     paddingHorizontal: scale(24),
-    justifyContent: 'space-between',
     paddingBottom: scale(40),
+    justifyContent: 'center',
   },
   brandArea: {
     flex: 1,
     justifyContent: 'center',
-  },
-  badgeRow: {
-    flexDirection: 'row',
-    marginBottom: scale(14),
-  },
-  badge: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: scale(6),
-    paddingHorizontal: scale(12),
-    paddingVertical: scale(6),
-    borderRadius: scale(999),
-  },
-  badgeText: {
-    fontSize: scale(12),
-    fontWeight: '600',
+    marginBottom: scale(32),
   },
   logo: {
-    width: scale(120),
-    height: scale(120),
-    marginBottom: scale(24),
+    width: scale(100),
+    height: scale(100),
+    marginBottom: scale(20),
+    borderRadius: scale(24),
+    borderWidth: scale(4),
+    borderColor: BRAND.primary,
   },
   title: {
-    fontSize: scale(42),
+    fontSize: scale(36),
     fontWeight: '800',
-    lineHeight: scale(48),
-    marginBottom: scale(16),
+    lineHeight: scale(42),
+    color: '#1A1A1A',
+    marginBottom: scale(12),
+    letterSpacing: -0.5,
   },
   subtitle: {
-    fontSize: scale(16),
-    lineHeight: scale(24),
+    fontSize: scale(15),
+    lineHeight: scale(22),
+    color: '#6B6B6B',
+    marginBottom: scale(24),
     maxWidth: '90%',
   },
   actionArea: {
     gap: scale(16),
+    marginTop: scale(24),
   },
   primaryButton: {
-    borderRadius: scale(16),
-    overflow: 'hidden',
-    elevation: 4,
+    borderRadius: scale(24),
+    paddingVertical: scale(16),
+    paddingHorizontal: scale(32),
+    elevation: 6,
     shadowColor: BRAND.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
   },
   primaryGradient: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: scale(20),
+    paddingVertical: scale(16),
     paddingHorizontal: scale(24),
   },
   shimmer: {

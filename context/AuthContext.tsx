@@ -150,24 +150,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const handleLogout = async () => {
     try {
       setError(null);
-      
-      // Step 1: Call logout API FIRST (while session is still valid)
-      await authService.logout();
-      console.log('✅ [AUTH-CONTEXT] Backend logout API called successfully');
-      
-      // Step 2: Stop auto sync
-      syncService.stopAutoSync();
-      
-      // Step 3: Disconnect WebSocket
-      try {
-        disconnectWebSocket();
-        console.log('🌐 [AUTH-CONTEXT] WebSocket disconnected');
-      } catch (wsError) {
-        console.error('❌ [AUTH-CONTEXT] Failed to disconnect WebSocket:', wsError);
-        // Don't fail logout if WebSocket fails
-      }
-      
-      // Step 4: Clear push notifications subscription
+
+      // Everything that needs the session goes FIRST, while the token is still
+      // on disk and still accepted by the server.
+
+      // Step 1: Unregister this device's push token (authenticated request)
       try {
         await clearPushSubscription();
         console.log('🔔 [AUTH-CONTEXT] Push notification subscription cleared');
@@ -175,10 +162,28 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         console.error('❌ [AUTH-CONTEXT] Failed to clear push notifications:', pushError);
         // Don't fail logout if notifications fail
       }
-      
+
+      // Step 2: Close the session server-side, then wipe local tokens/cache.
+      // authService.logout() calls POST /auth/logout with the bearer token and
+      // only clears SecureStore afterwards.
+      await authService.logout();
+      console.log('✅ [AUTH-CONTEXT] Backend logout API called successfully');
+
+      // Step 3: Stop auto sync
+      syncService.stopAutoSync();
+
+      // Step 4: Disconnect WebSocket
+      try {
+        disconnectWebSocket();
+        console.log('🌐 [AUTH-CONTEXT] WebSocket disconnected');
+      } catch (wsError) {
+        console.error('❌ [AUTH-CONTEXT] Failed to disconnect WebSocket:', wsError);
+        // Don't fail logout if WebSocket fails
+      }
+
       // Step 5: Clear session resumed flag
       await AsyncStorage.removeItem('sessionResumed');
-      
+
       // Step 6: Clear user state
       setUser(null);
       setUserRole(null);
@@ -187,7 +192,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const errorMessage = (err as Error).message || 'Logout failed';
       console.error('❌ [AUTH-CONTEXT] Logout error:', errorMessage);
       setError(errorMessage);
-      // Still clear local user state even if logout API fails
+      // Still clear local state even if a step above failed, so the user is
+      // never left half-logged-in.
+      try {
+        await authService.logout();
+      } catch {}
+      syncService.stopAutoSync();
+      try {
+        disconnectWebSocket();
+      } catch {}
       setUser(null);
       setUserRole(null);
     }

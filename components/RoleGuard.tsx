@@ -16,15 +16,16 @@ export default function RoleGuard({ allowedRoles, redirectTo, children }: RoleGu
   useEffect(() => {
     if (isLoading) return;
 
-    // If not authenticated, redirect to login
+    // If not authenticated, redirect to login. `/(auth)/login` is not a real route
+    // in this app — landing there is what produces the "Unmatched Route" screen.
     if (!user || !userRole) {
-      router.replace('/(auth)/login');
+      router.replace('/auth/login-new');
       return;
     }
 
     // If user's role is not in allowed roles, redirect to appropriate screen
     if (!allowedRoles.includes(userRole)) {
-      const redirectPath = redirectTo || (userRole === 'driver' ? '/driver/dashboard' : '/rider/booking');
+      const redirectPath = redirectTo || (userRole === 'driver' ? '/driver/home' : '/rider/booking');
       // console.log(`[RoleGuard] User role ${userRole} not allowed. Redirecting to ${redirectPath}`);
       router.replace(redirectPath);
     }

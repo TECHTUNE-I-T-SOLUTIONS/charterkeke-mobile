@@ -18,16 +18,20 @@ export default function RiderLayout() {
   useEffect(() => {
     if (isLoading) return;
 
-    // If not authenticated, redirect to login
+    // If not authenticated, redirect to login.
+    // NOTE: this must be a real route — `/(auth)/login` does not exist in this app
+    // (the auth group is `app/auth`) and landed people on "Unmatched Route" after
+    // logout, because this effect fires the moment the user is cleared.
     if (!user || !userRole) {
-      router.replace('/(auth)/login');
+      router.replace('/auth/login-new');
       return;
     }
 
     // If user is not a rider, redirect to driver side
     if (userRole !== 'rider') {
       console.log(`[RiderLayout] User role ${userRole} not allowed. Redirecting to driver side.`);
-      router.replace('/driver/dashboard');
+      // `/driver/dashboard` has never existed — the driver entry screen is /driver/home.
+      router.replace('/driver/home');
     }
   }, [user, userRole, isLoading, router]);
 

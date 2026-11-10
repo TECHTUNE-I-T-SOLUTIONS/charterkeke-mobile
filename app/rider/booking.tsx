@@ -38,7 +38,6 @@ import { createRideBooking } from '@/services/ridesService';
 import { getWeatherImpact } from '@/services/weatherService';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MapboxMap, MapboxMarker } from '@/components/MapboxMap';
-import { sendLiveTrackingNotification } from '@/services/liveTrackingNotification';
 import bookingStyles, { mapDarkStyle } from './booking.styles';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -874,59 +873,6 @@ export default function BookingScreen() {
           console.warn('[Booking] Failed to refresh cashback rewards:', err);
         }
         
-        // Non-blocking live-update: "Looking for driver..." so user sees activity without delaying ride navigation or risking crash
-        void (async () => {
-          try {
-            await sendLiveTrackingNotification({
-              title: 'Looking for a driver… 🛺',
-              body: `Searching nearby drivers • ${bookingData.pickup.address} → ${bookingData.dropoff.address}`,
-              data: { type: 'live_tracking', rideId, status: 'dispatched', pickup: bookingData.pickup.address, destination: bookingData.dropoff.address },
-            });
-          } catch (e) {
-            console.warn('[Booking] sendLiveTrackingNotification error:', e);
-          }
-
-          // Try native live activity / live update if available
-          // Bypass on Android to prevent crashes - only enable on iOS
-          if (Platform.OS === 'ios') {
-            try {
-              const dl: any = await import('@/modules/droptrack-live/src/index').catch((err) => {
-                console.warn('[Booking] Failed to import droptrack-live module:', err);
-                return null;
-              });
-
-              const mod = dl?.default ?? dl;
-
-              if (mod?.isSupported?.() && rideId) {
-                try {
-                  await mod.startDelivery(
-                    { orderId: String(rideId) },
-                    {
-                      status: 'Broadcasting',
-                      progress: 0.08,
-                      etaEpochMillis: Date.now() + 8 * 60 * 1000,
-                      stopsRemaining: 2,
-                      courierName: 'Searching…',
-                      riderReassigned: false,
-                    }
-                  );
-                  console.log('[Booking] Native live tracking started successfully');
-                } catch (startError) {
-                  console.warn('[Booking] Failed to start native live tracking:', startError);
-                  // Don't throw - this is non-blocking
-                }
-              } else {
-                console.log('[Booking] Native live tracking not supported on this device');
-              }
-            } catch (e) {
-              console.warn('[Booking] Native live tracking error (caught):', e);
-              // Don't throw - this is non-blocking and shouldn't crash the app
-            }
-          } else {
-            console.log('[Booking] Native live tracking bypassed on Android to prevent crashes');
-          }
-        })();
-
         router.push({
           pathname: '/rider/active-ride',
           params: { rideId },
@@ -1515,13 +1461,13 @@ export default function BookingScreen() {
         visible={showReviewModal}
         transparent
         animationType="slide"
-        onRequestClose={() => setShowReviewModal(false)}
+        onRequestClose={() => { setShowReviewModal(false); setEstimatedFare(null); setDiscountedFare(null); }}
       >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: bgColor }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: textColor }]}>Review Booking</Text>
-              <TouchableOpacity onPress={() => setShowReviewModal(false)}>
+              <TouchableOpacity onPress={() => { setShowReviewModal(false); setEstimatedFare(null); setDiscountedFare(null); }}>
                 <MaterialCommunityIcons name="close" size={24} color={textColor} />
               </TouchableOpacity>
             </View>

@@ -28,8 +28,26 @@ import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
 import DriverRideAcceptedModal from '@/components/DriverRideAcceptedModal';
 
 const { width } = Dimensions.get('window');
-const DRIVER_RIDE_TABS = ['available', 'active', 'history'] as const;
+const DRIVER_RIDE_TABS = ['all', 'available', 'active', 'history'] as const;
 type DriverRideTab = typeof DRIVER_RIDE_TABS[number];
+
+// One place for how each ride status is presented, so the All tab doesn't paint
+// pending/cancelled rides with the same blue as accepted ones.
+const STATUS_STYLES: Record<string, { bg: string; color: string; label: string }> = {
+  pending: { bg: '#F59E0B20', color: '#F59E0B', label: 'Pending' },
+  dispatched: { bg: '#F59E0B20', color: '#F59E0B', label: 'Request' },
+  accepted: { bg: '#3B82F620', color: '#3B82F6', label: 'Accepted' },
+  in_progress: { bg: '#8B5CF620', color: '#8B5CF6', label: 'In Progress' },
+  completed: { bg: '#10B98120', color: '#10B981', label: 'Completed' },
+  cancelled: { bg: '#EF444420', color: '#EF4444', label: 'Cancelled' },
+};
+
+const getStatusStyle = (status?: string) =>
+  STATUS_STYLES[String(status || '').toLowerCase()] || {
+    bg: '#3B82F620',
+    color: '#3B82F6',
+    label: status ? String(status) : 'Unknown',
+  };
 
 interface RideItem {
   id: string;
@@ -55,7 +73,7 @@ export default function RidesListScreen() {
   const [rides, setRides] = useState<RideItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<DriverRideTab>('available');
+  const [activeTab, setActiveTab] = useState<DriverRideTab>('all');
   const [acceptingRideId, setAcceptingRideId] = useState<string | null>(null);
   const [showAcceptedModal, setShowAcceptedModal] = useState(false);
   const [acceptedRideId, setAcceptedRideId] = useState<string | null>(null);
@@ -150,6 +168,55 @@ export default function RidesListScreen() {
           currentLocation?.longitude ?? 0,
           10
         );
+      } else if (activeTab === 'all') {
+        // "All" is meant to be exhaustive, so it is built from three sources:
+        //  - every ride ever attached to this driver, in ANY status, no page cap
+        //    (the old code used page 1 of a 20-row history and dropped cancelled
+        //    rides entirely, which is why older trips went missing);
+        //  - the unaccepted rides currently broadcast to drivers;
+        //  - a server fallback for drivers whose Supabase driver row is missing.
+        const activeFallback = driverId
+          ? Promise.resolve([] as any[])
+          : apiService
+              .getActiveRides()
+              .then((res: any) => res?.rides ?? [])
+              .catch(() => [] as any[]);
+
+        const [mine, avail, fallback] = await Promise.all([
+          driverId
+            ? supabaseService.getDriverAllRides(driverId, 200).catch(() => [] as any[])
+            : Promise.resolve([] as any[]),
+          supabaseService
+            // A wider window than the Available tab: "All" should surface every open request.
+            .getAvailableRides(currentLocation?.latitude ?? 0, currentLocation?.longitude ?? 0, 10, 50)
+            .catch(() => [] as any[]),
+          activeFallback,
+        ]);
+
+        const merged = [
+          ...(Array.isArray(fallback) ? fallback : []),
+          ...(Array.isArray(mine) ? mine : []),
+          ...(Array.isArray(avail) ? avail : []),
+        ];
+
+        // Dedupe by id, then newest activity first so brand-new requests sit on top
+        // instead of being pushed under the historical rides.
+        const seen = new Set<string>();
+        data = merged
+          .filter((r: any) => {
+            if (!r?.id || seen.has(String(r.id))) return false;
+            seen.add(String(r.id));
+            return true;
+          })
+          .sort((a: any, b: any) => {
+            const aTime = new Date(a.completed_at || a.created_at || a.pickup_time || 0).getTime() || 0;
+            const bTime = new Date(b.completed_at || b.created_at || b.pickup_time || 0).getTime() || 0;
+            return bTime - aTime;
+          });
+
+        setHasActiveRide(
+          data.some((r: any) => ['accepted', 'in_progress'].includes(String(r.status || '').toLowerCase()))
+        );
       } else {
         // Use Supabase directly for history (faster than API)
         if (!driverId) {
@@ -220,12 +287,66 @@ export default function RidesListScreen() {
     if (acceptingRideId) return;
 
     try {
+      if (driverId) {
+        const summary = await supabaseService.getDriverSettlementSummary(driverId);
+        if (summary?.blocked || Number(summary?.overdueTotal || 0) > 0) {
+          showError('Outstanding overdue', 'Please pay your overdue amount before accepting rides.');
+          return;
+        }
+      }
       setAcceptingRideId(ride.id);
-      await apiService.acceptRide(ride.id);
+
+      // The server route owns the accept transition: it assigns the driver, marks the
+      // driver busy and — critically — fires the rider's SMS, email and push through the
+      // notification service. It can only do that while the ride is still pending and
+      // unassigned, so it MUST run before any direct database write. Accepting through
+      // Supabase first made the ride already-assigned by the time the route ran, so the
+      // route short-circuited and the rider was never notified.
+      let acceptedOnServer = false;
+      try {
+        await apiService.acceptRide(ride.id);
+        acceptedOnServer = true;
+      } catch (serverError: any) {
+        const serverMessage = String(serverError?.message || '').toLowerCase();
+        const rideAlreadyTaken =
+          serverMessage.includes('no longer available') ||
+          serverMessage.includes('already accepted') ||
+          serverMessage.includes('already taken');
+        if (rideAlreadyTaken) throw serverError;
+
+        // Server unreachable (offline/timeout): fall back to the direct write so the
+        // driver is not blocked, and log loudly — notifications are the server's job.
+        console.warn(
+          '[DRIVER_RIDES] accept-ride API failed, falling back to direct Supabase accept:',
+          serverError?.message
+        );
+        await supabaseService.acceptRide(ride.id, user?.id || '');
+
+        // The row is assigned now, so the server route can treat a second call as a
+        // retry and still run the rider/driver SMS, email and push bundle for it.
+        // Fire-and-forget: the driver has already been accepted either way.
+        apiService
+          .acceptRide(ride.id)
+          .then(() => {
+            console.log('[DRIVER_RIDES] Server dispatched rider/driver notifications after offline accept');
+          })
+          .catch((notifyError: any) => {
+            console.warn(
+              '[DRIVER_RIDES] Server still unreachable; ride accepted but notifications were not sent:',
+              notifyError?.message
+            );
+          });
+      }
+
+      if (acceptedOnServer) {
+        console.log('[DRIVER_RIDES] Ride accepted via API; rider notifications dispatched by server');
+      }
+
       setAcceptedRideId(ride.id);
       setShowAcceptedModal(true);
       setHasActiveRide(true); // Update state after accepting
-      await fetchRides(false, `driver_rides_${activeTab}`);
+      setActiveTab('active');
+      await fetchRides(false, `driver_rides_active`);
     } catch (error: any) {
       const isAlreadyAccepted = String(error?.message || '').toLowerCase().includes('no longer available') ||
                                 String(error?.message || '').toLowerCase().includes('already accepted');
@@ -240,7 +361,8 @@ export default function RidesListScreen() {
             setAcceptedRideId(ride.id);
             setShowAcceptedModal(true);
             setHasActiveRide(true);
-            await fetchRides(false, `driver_rides_${activeTab}`);
+            setActiveTab('active');
+            await fetchRides(false, `driver_rides_active`);
             return;
           }
         } catch {}
@@ -273,8 +395,14 @@ export default function RidesListScreen() {
   const renderRideCard = ({ item }: { item: RideItem }) => {
     const fare = item.driver_earnings || item.fare_amount || 0;
     const isAvailable = activeTab === 'available';
+    const status = String(item.status || '').toLowerCase();
+    const statusStyle = getStatusStyle(status);
+    // Unaccepted rides also show up on the All tab, so they stay actionable there.
+    const isPendingRequest = status === 'pending' || status === 'dispatched';
+    const showAcceptActions = isAvailable || isPendingRequest;
     const isAccepting = acceptingRideId === item.id;
-    const canAccept = !hasActiveRide;
+    const isOffline = driverStatus !== 'online';
+    const canAccept = !hasActiveRide && !isOffline;
 
     return (
       <TouchableOpacity 
@@ -297,9 +425,9 @@ export default function RidesListScreen() {
           </View>
           <View style={styles.fareContainer}>
              <Text style={[styles.fareText, { color: BRAND.primary }]}>{formatCurrency(fare)}</Text>
-             {!isAvailable && (
-               <View style={[styles.statusBadge, { backgroundColor: item.status === 'completed' ? '#10B98120' : '#3B82F620' }]}>
-                  <Text style={[styles.statusText, { color: item.status === 'completed' ? '#10B981' : '#3B82F6' }]}>{item.status}</Text>
+             {!(isAvailable && isPendingRequest) && (
+               <View style={[styles.statusBadge, { backgroundColor: statusStyle.bg }]}>
+                  <Text style={[styles.statusText, { color: statusStyle.color }]}>{statusStyle.label}</Text>
                </View>
              )}
           </View>
@@ -326,8 +454,8 @@ export default function RidesListScreen() {
               <Text style={[styles.metaValue, { color: theme.colors.textPrimary }]}>{item.distance_km?.toFixed(1) || '-'} km</Text>
            </View>
            <View style={styles.metaItem}>
+              <Text style={[styles.metaLabel, { color: theme.colors.textSecondary }]}>Duration</Text>
               <Text style={[styles.metaValue, { color: theme.colors.textPrimary }]}>{item.duration_minutes || (item.distance_km ? Math.max(1, Math.round(Number(item.distance_km) * 2.5)) : '-')} min</Text>
-              <Text style={[styles.metaValue, { color: theme.colors.textPrimary }]}>{item.duration_minutes || '-'} min</Text>
            </View>
         </View>
 
@@ -349,12 +477,20 @@ export default function RidesListScreen() {
            </Text>
         </View>
 
-        {isAvailable && (
+        {showAcceptActions && (
           <View style={styles.actionRow}>
             <TouchableOpacity disabled={isAccepting} onPress={() => {}} style={[styles.actionBtn, { borderColor: theme.colors.border, opacity: isAccepting ? 0.55 : 1 }]}>
                <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>Decline</Text>
             </TouchableOpacity>
-            {canAccept ? (
+            {isOffline ? (
+              <TouchableOpacity
+                disabled={isAccepting}
+                onPress={() => router.push('/driver/home')}
+                style={[styles.actionBtn, { backgroundColor: BRAND.primary, borderColor: BRAND.primary }]}
+              >
+                <Text style={[styles.actionText, { color: '#000', fontWeight: '700' }]}>Go online to accept</Text>
+              </TouchableOpacity>
+            ) : canAccept ? (
               <TouchableOpacity
                 disabled={isAccepting}
                 onPress={() => handleAcceptRide(item)}

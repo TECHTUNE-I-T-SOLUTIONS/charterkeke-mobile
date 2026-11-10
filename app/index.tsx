@@ -24,22 +24,8 @@ export default function Index() {
         return;
       }
 
-      const [sessionResumed, sessionResumedDate] = await Promise.all([
-        AsyncStorage.getItem('sessionResumed'),
-        AsyncStorage.getItem('sessionResumedDate'),
-      ]);
-      if (sessionResumed === 'true' && sessionResumedDate === localDayKey()) {
-        const role = userRole || ((user as any)?.role as string | undefined);
-        router.replace(role === 'driver' ? '/driver/home' : '/rider/booking');
-        return;
-      }
-
-      const userEmail = user && 'email' in user ? user.email : '';
-      console.log('[ROUTING] Session needs verification, routing to resume-session');
-      router.replace({
-        pathname: '/auth/resume-session',
-        params: { email: userEmail },
-      });
+      const role = userRole || ((user as any)?.role as string | undefined);
+      router.replace(role === 'driver' ? '/driver/home' : '/rider/booking');
     };
 
     checkFirstTime();

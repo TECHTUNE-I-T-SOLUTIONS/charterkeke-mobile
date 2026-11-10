@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { View, Modal, TouchableOpacity, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as WebBrowser from 'expo-web-browser';
+import { WebView } from 'react-native-webview';
 import * as Linking from 'expo-linking';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { BRAND } from '@/utils/colors';
 import { useAlert } from '@/context/AlertContext';
+import { apiService } from '@/services/api';
 
-WebBrowser.maybeCompleteAuthSession();
 
 interface PaystackPaymentModalProps {
   visible: boolean;
@@ -28,48 +28,23 @@ export const PaystackPaymentModal: React.FC<PaystackPaymentModalProps> = ({
   onError,
   onClose,
 }) => {
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const { showConfirm } = useAlert();
 
-  const handleOpenPayment = async () => {
-    try {
-      setLoading(true);
-      console.log('🔗 [PAYSTACK_BROWSER] Opening payment URL in in-app browser:', authUrl);
-
-      const returnUrl = Linking.createURL('payment-callback');
-      
-      // Use openAuthSessionAsync to open in in-app browser
-      const result = await WebBrowser.openAuthSessionAsync(authUrl, returnUrl);
-      
-      console.log('🔄 [PAYSTACK_BROWSER] Browser result:', result);
-
-      if (result.type === 'success') {
-        console.log('✅ [PAYSTACK_BROWSER] Redirected back to app, verifying payment...');
-        const callbackUrl = result.url ? Linking.parse(result.url) : null;
-        const callbackReference =
-          callbackUrl?.queryParams?.reference?.toString() ||
-          callbackUrl?.path?.split('/').filter(Boolean).pop() ||
-          reference;
-        await new Promise<void>(resolve => setTimeout(() => resolve(), 1000));
-        onSuccess(callbackReference);
-        return;
+  const handleNavigationStateChange = async (navState: any) => {
+    const currentUrl = navState?.url || '';
+    if (
+      currentUrl.includes('trxref=') ||
+      currentUrl.includes('reference=') ||
+      currentUrl.includes('callback') ||
+      currentUrl.includes('standard.paystack.co/close')
+    ) {
+      try {
+        await apiService.verifyDriverSettlementPayment(reference);
+      } catch (e) {
+        console.warn('Verification error in paystack modal:', e);
       }
-
-      if (result.type === 'dismiss') {
-        console.log('⏳ [PAYSTACK_BROWSER] Session dismissed, attempting verification...');
-        await new Promise<void>(resolve => setTimeout(() => resolve(), 1200));
-        onSuccess(reference);
-        return;
-      }
-
-      if (result.type === 'cancel') {
-        onError('Payment was cancelled before completion');
-      }
-    } catch (error: any) {
-      console.error('🔴 [PAYSTACK_BROWSER] Error:', error);
-      onError(error?.message || 'Failed to open payment gateway');
-    } finally {
-      setLoading(false);
+      onSuccess(reference);
     }
   };
 
@@ -103,55 +78,47 @@ export const PaystackPaymentModal: React.FC<PaystackPaymentModalProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Payment Info */}
-        <View style={styles.infoContainer}>
-          <View style={styles.infoBox}>
-            <MaterialCommunityIcons name="shield-check" size={48} color={BRAND.primary} />
-            <Text style={styles.infoTitle}>Secure Payment Gateway</Text>
-            <Text style={styles.infoSubtitle}>Powered by Paystack</Text>
-            <Text style={styles.infoText}>
-              Your payment information is secure and encrypted.{'\n'}
-              Tap the button below to proceed to payment.
-            </Text>
+        {loading && (
+          <View style={styles.loadingOverlay}>
+            <ActivityIndicator color={BRAND.primary} size="large" />
           </View>
-
-          {/* Amount Display */}
-          <View style={styles.amountBox}>
-            <Text style={styles.amountLabel}>Settlement Amount</Text>
-            <Text style={styles.amountValue}>₦{amount.toLocaleString('en-US')}</Text>
-            <Text style={styles.referenceLabel}>Reference: {reference}</Text>
-          </View>
-
-          {/* Payment Button */}
-          <TouchableOpacity
-            onPress={handleOpenPayment}
-            disabled={loading}
-            style={[styles.payButton, loading && styles.payButtonDisabled]}
-          >
-            {loading ? (
-              <ActivityIndicator color="#000" size="small" />
-            ) : (
-              <>
-                <MaterialCommunityIcons name="credit-card" size={20} color="#000" />
-                <Text style={styles.payButtonText}>Open Payment Gateway</Text>
-              </>
-            )}
-          </TouchableOpacity>
-
-          {/* Info */}
-          <View style={styles.disclaimerBox}>
-            <MaterialCommunityIcons name="information" size={16} color="#999" />
-            <Text style={styles.disclaimerText}>
-              Payment will open in a secure in-app browser. After completing payment, return to this app automatically.
-            </Text>
-          </View>
-        </View>
+        )}
+        <WebView
+          source={{ uri: authUrl }}
+          style={{ flex: 1 }}
+          startInLoadingState
+          renderLoading={() => (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={BRAND.primary} />
+            </View>
+          )}
+          onLoadStart={() => setLoading(true)}
+          onLoadEnd={() => setLoading(false)}
+          onNavigationStateChange={handleNavigationStateChange}
+        />
       </SafeAreaView>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#1a1a1a',
+  },
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    zIndex: 10,
+  },
   container: {
     flex: 1,
     backgroundColor: '#1a1a1a',

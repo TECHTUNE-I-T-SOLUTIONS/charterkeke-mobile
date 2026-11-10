@@ -18,9 +18,12 @@ export default function DriverLayout() {
   useEffect(() => {
     if (isLoading) return;
 
-    // If not authenticated, redirect to login
+    // If not authenticated, redirect to login.
+    // NOTE: this must be a real route — `/(auth)/login` does not exist in this app
+    // (the auth group is `app/auth`) and landed people on "Unmatched Route" after
+    // logout, because this effect fires the moment the user is cleared.
     if (!user || !userRole) {
-      router.replace('/(auth)/login');
+      router.replace('/auth/login-new');
       return;
     }
 

@@ -13,6 +13,7 @@ import {
   Animated,
   StatusBar,
   Modal,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -162,19 +163,26 @@ export default function LoginScreen() {
 
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-          <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            contentContainerStyle={[styles.content, { flexGrow: 1 }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            automaticallyAdjustKeyboardInsets
+          >
             
             <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
               <MaterialCommunityIcons name="arrow-left" size={24} color={theme.colors.textPrimary} />
             </TouchableOpacity>
 
-            <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
+            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: insets.top }}>
+              <Image source={require('@/assets/ios-app-icon-1024.png')} style={[{ width: scale(96), height: scale(96), borderRadius: scale(24), marginBottom: scale(16) }]} resizeMode="contain" />
               <Text style={[styles.title, { color: theme.colors.textPrimary }]}>Welcome Back</Text>
               <Text style={[styles.subtitle, { color: theme.colors.textSecondary }]}>
                 Sign in to continue your journey
               </Text>
 
-              <View style={styles.form}>
+              <View style={[styles.formCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
                 <InputField 
                   label="Phone Number (with country code +234)" 
                   value={phone} 
@@ -261,7 +269,7 @@ export default function LoginScreen() {
                   </TouchableOpacity>
                 </View>
               </View>
-            </Animated.View>
+            </View>
 
           </ScrollView>
         </KeyboardAvoidingView>
@@ -333,11 +341,23 @@ const USER_AGREEMENT = [
 const styles = StyleSheet.create({
   container: { flex: 1 },
   safeArea: { flex: 1 },
-  content: { padding: scale(24) },
-  backBtn: { marginBottom: scale(32) },
-  title: { fontSize: scale(32), fontWeight: '800', marginBottom: scale(8) },
-  subtitle: { fontSize: scale(16), marginBottom: scale(40) },
-  form: { gap: scale(20) },
+  content: { flexGrow: 1, padding: scale(24), justifyContent: 'center', maxWidth: 460, alignSelf: 'center', width: '100%' },
+  logo: { width: scale(96), height: scale(96), marginBottom: scale(24), borderRadius: scale(24), alignSelf: 'center' },
+  backBtn: { marginTop: scale(24), marginLeft: scale(20) },
+  title: { fontSize: scale(30), fontWeight: '800', marginBottom: scale(6), letterSpacing: -0.5 },
+  subtitle: { fontSize: scale(15), marginBottom: scale(32), lineHeight: scale(22) },
+  form: { gap: scale(16) },
+  formCard: {
+    padding: scale(20),
+    borderRadius: scale(20),
+    borderWidth: 1,
+    gap: scale(16),
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 24,
+    elevation: 6,
+  },
   inputGroup: { gap: scale(8) },
   label: { fontSize: scale(14), fontWeight: '500' },
   inputContainer: {
@@ -362,16 +382,16 @@ const styles = StyleSheet.create({
   },
   errorBannerText: { fontSize: scale(14) },
   loginBtn: {
-    height: scale(56),
-    borderRadius: scale(16),
+    height: scale(54),
+    borderRadius: scale(14),
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: scale(10),
+    marginTop: scale(8),
     shadowColor: BRAND.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    elevation: 8,
   },
   loginBtnText: { color: '#000000', fontSize: scale(16), fontWeight: '700' },
   consentWrap: { marginTop: scale(2), paddingHorizontal: scale(4) },

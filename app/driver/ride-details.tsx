@@ -765,6 +765,18 @@ export default function RideDetailsScreen() {
           </>
         )}
 
+      {/* Completed Actions */}
+      {isCompleted && (
+        <View style={[styles.completeCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, paddingBottom: 66, marginBottom: 146 }]}>
+          <Text style={[styles.totalLabel, { color: theme.colors.textPrimary, marginBottom: 12 }]}>The Ride has been Completed</Text>
+          <TouchableOpacity onPress={() => router.back()} style={[styles.receiptBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}>
+            <MaterialCommunityIcons name="arrow-left" size={18} color={theme.colors.textPrimary} />
+            <Text style={[styles.receiptBtnText, { color: theme.colors.textPrimary }]}>Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+
       </ScrollView>
       <RideMapFullscreenModal
         visible={showFullMap}
@@ -958,6 +970,7 @@ const styles = StyleSheet.create({
   // Simple Hack: Content background is handled by container color, this is to overlap map. Actually simpler to set background on ScrollView but it covers map corners. 
   // Let's rely on View structure.
   card: { padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 16 },
+  completeCard: { padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 16},
   sectionHeader: { fontSize: 10, fontWeight: '700', marginBottom: 12, letterSpacing: 0.5 },
   riderRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatarPlaceholder: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#eee', justifyContent: 'center', alignItems: 'center' },

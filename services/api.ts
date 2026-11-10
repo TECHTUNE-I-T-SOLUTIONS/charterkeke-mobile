@@ -22,7 +22,14 @@ class APIService {
     // Request interceptor
     this.api.interceptors.request.use(
       async (config: InternalAxiosRequestConfig) => {
-        const skipAuth = (config as any).skipAuth || String(config.url || '').startsWith('/auth/') || String(config.url || '').startsWith('/otp/');
+        const url = String(config.url || '');
+        // Public auth endpoints (login, signup, reset, otp) must go out without a bearer
+        // token — but /auth/logout NEEDS it, otherwise the server answers 401 and the
+        // session is never actually closed server-side.
+        const isPublicAuthRoute =
+          (url.startsWith('/auth/') || url.startsWith('/otp/')) &&
+          !url.startsWith('/auth/logout');
+        const skipAuth = (config as any).skipAuth || isPublicAuthRoute;
         const token = skipAuth ? null : await SecureStore.getItemAsync('authToken');
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;
@@ -133,7 +140,7 @@ class APIService {
       const response = await this.api.get<T>(url, config);
       return response.data;
     } catch (error: any) {
-      console.error(`[API] GET failed at ${this.api.defaults.baseURL}${url}:`, error.message);
+      this.logRequestFailure('GET', url, error);
       throw error;
     }
   }
@@ -144,9 +151,23 @@ class APIService {
       const response = await this.api.post<T>(url, data, config);
       return response.data;
     } catch (error: any) {
-      console.error(`[API] POST failed at ${this.api.defaults.baseURL}${url}:`, error.message);
+      this.logRequestFailure('POST', url, error);
       throw error;
     }
+  }
+
+  /**
+   * 401 is an expected state (session ended, request fired during logout), not an
+   * app error — log it quietly so it doesn't look like a crash in the console.
+   */
+  private logRequestFailure(method: string, url: string, error: any): void {
+    const status = error?.status ?? error?.response?.status;
+    const where = `${this.api.defaults.baseURL}${url}`;
+    if (status === 401 || status === 403) {
+      console.warn(`[API] ${method} unauthorized at ${where} (session ended?)`);
+      return;
+    }
+    console.error(`[API] ${method} failed at ${where}:`, error?.message);
   }
 
   async put<T>(url: string, data?: any, config?: any): Promise<T> {

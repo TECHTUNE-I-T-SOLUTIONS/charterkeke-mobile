@@ -1,29 +1,26 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  Dimensions,
-  ScrollView,
   Animated,
+  Dimensions,
   Easing,
-  TouchableOpacity,
   Image,
+  ScrollView,
   StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { Video } from 'expo-av';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@context/ThemeContext';
 import { ThemeToggle } from '@components/ThemeToggle';
-import { logVideoError } from '@utils/videoErrorHandler';
 
 const { width, height } = Dimensions.get('window');
 
-// Brand orange color constant
-const BRAND_ORANGE = '#F18902';
+const BRAND_ORANGE = '#FF9101';
 
 // Responsive scaling helpers
 const guidelineBaseWidth = 375;
@@ -33,600 +30,452 @@ const verticalScale = (size: number) => (height / guidelineBaseHeight) * size;
 const moderateScale = (size: number, factor = 0.5) =>
   size + (scale(size) - size) * factor;
 
-const features = [
+type FeatureIcon = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+interface Feature {
+  icon: FeatureIcon;
+  title: string;
+  description: string;
+}
+
+const FEATURES: Feature[] = [
   {
-    title: 'Fast & Convenient',
-    description: 'Book a keke ride in seconds.',
-    icon: 'lightning-bolt' as const,
+    icon: 'map-marker-radius-outline',
+    title: 'Ride Anywhere',
+    description: 'Set pickup and destination — we match you with the nearest keke.',
   },
   {
-    title: 'Affordable Rates',
-    description: 'Transparent pricing, no surge.',
-    icon: 'cash-multiple' as const,
+    icon: 'cash-check',
+    title: 'Upfront Pricing',
+    description: 'See your fare before you book. No surge, no surprises.',
   },
   {
-    title: 'Safe & Secure',
-    description: 'Verified drivers & GPS tracking.',
-    icon: 'shield-check' as const,
+    icon: 'shield-check-outline',
+    title: 'Verified & Tracked',
+    description: 'Vetted drivers, live GPS and in-app safety tools on every trip.',
   },
 ];
 
 export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { theme } = useTheme();
-  const [scrollY] = useState(new Animated.Value(0));
-  const videoRef = useRef<Video>(null);
-  const [videoError, setVideoError] = useState(false);
+  const { theme, mode } = useTheme();
+  const isLight = mode === 'light';
 
-  // --- Core Animations ---
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideUpAnim = useRef(new Animated.Value(verticalScale(50))).current;
-  const logoScale = useRef(new Animated.Value(0.8)).current;
-  const logoRotate = useRef(new Animated.Value(0)).current;
-  
-  // Orb Animations
-  const orb1Y = useRef(new Animated.Value(0)).current;
-  const orb2Y = useRef(new Animated.Value(0)).current;
-  const orb1Scale = useRef(new Animated.Value(1)).current;
-  const orb2Scale = useRef(new Animated.Value(1)).current;
-  
-  // Feature Card Animations (staggered)
-  const feature1Anim = useRef(new Animated.Value(0)).current;
-  const feature2Anim = useRef(new Animated.Value(0)).current;
-  const feature3Anim = useRef(new Animated.Value(0)).current;
-  
-  // Button animations
-  const buttonScale = useRef(new Animated.Value(1)).current;
-  const buttonGlow = useRef(new Animated.Value(0)).current;
-  
-  // Shimmer effect for logo
-  const shimmerAnim = useRef(new Animated.Value(0)).current;
+  // Entrance
+  const heroFade = useRef(new Animated.Value(0)).current;
+  const heroLift = useRef(new Animated.Value(24)).current;
+  const ctaFade = useRef(new Animated.Value(0)).current;
+  const ctaLift = useRef(new Animated.Value(20)).current;
+
+  // Ambient
+  const halo = useRef(new Animated.Value(0)).current;
+
+  // Feature rows (staggered)
+  const rows = useRef([
+    new Animated.Value(0),
+    new Animated.Value(0),
+    new Animated.Value(0),
+  ]).current;
 
   useEffect(() => {
-    // Entrance animations with staggered timing
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
+    const heroIn = Animated.parallel([
+      Animated.timing(heroFade, {
         toValue: 1,
-        duration: 800,
+        duration: 650,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
-      Animated.spring(slideUpAnim, {
+      Animated.timing(heroLift, {
         toValue: 0,
-        tension: 60,
-        friction: 8,
+        duration: 650,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
-      Animated.spring(logoScale, {
-        toValue: 1,
-        tension: 50,
-        friction: 7,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    ]);
 
-    // Logo rotation animation
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(logoRotate, {
+    const rowsIn = Animated.stagger(
+      110,
+      rows.map((value) =>
+        Animated.timing(value, {
           toValue: 1,
-          duration: 20000,
-          easing: Easing.linear,
+          duration: 460,
+          easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
-        }),
-      ])
-    ).start();
+        })
+      )
+    );
 
-    // Shimmer effect
-    Animated.loop(
+    const ctaIn = Animated.parallel([
+      Animated.timing(ctaFade, {
+        toValue: 1,
+        duration: 520,
+        delay: 320,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(ctaLift, {
+        toValue: 0,
+        duration: 520,
+        delay: 320,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+
+    const breathe = Animated.loop(
       Animated.sequence([
-        Animated.timing(shimmerAnim, {
+        Animated.timing(halo, {
           toValue: 1,
-          duration: 2000,
-          easing: Easing.ease,
-          useNativeDriver: true,
-        }),
-        Animated.timing(shimmerAnim, {
-          toValue: 0,
-          duration: 2000,
-          easing: Easing.ease,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-
-    // Staggered feature card animations
-    Animated.stagger(150, [
-      Animated.spring(feature1Anim, {
-        toValue: 1,
-        tension: 50,
-        friction: 7,
-        useNativeDriver: true,
-      }),
-      Animated.spring(feature2Anim, {
-        toValue: 1,
-        tension: 50,
-        friction: 7,
-        useNativeDriver: true,
-      }),
-      Animated.spring(feature3Anim, {
-        toValue: 1,
-        tension: 50,
-        friction: 7,
-        useNativeDriver: true,
-      }),
-    ]).start();
-
-    // Button glow animation
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(buttonGlow, {
-          toValue: 1,
-          duration: 1500,
+          duration: 2600,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }),
-        Animated.timing(buttonGlow, {
+        Animated.timing(halo, {
           toValue: 0,
-          duration: 1500,
+          duration: 2600,
           easing: Easing.inOut(Easing.ease),
-          useNativeDriver: false,
+          useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
 
-    // Ambient Orb Movement with scale
-    Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(orb1Y, {
-            toValue: -30,
-            duration: 4000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(orb1Y, {
-            toValue: 0,
-            duration: 4000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.timing(orb1Scale, {
-            toValue: 1.2,
-            duration: 4000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(orb1Scale, {
-            toValue: 1,
-            duration: 4000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-      ])
-    ).start();
+    const running = [heroIn, rowsIn, ctaIn, breathe];
+    heroIn.start();
+    rowsIn.start();
+    ctaIn.start();
+    breathe.start();
 
-    Animated.loop(
-      Animated.parallel([
-        Animated.sequence([
-          Animated.timing(orb2Y, {
-            toValue: 30,
-            duration: 5000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(orb2Y, {
-            toValue: 0,
-            duration: 5000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-        Animated.sequence([
-          Animated.timing(orb2Scale, {
-            toValue: 0.8,
-            duration: 5000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-          Animated.timing(orb2Scale, {
-            toValue: 1,
-            duration: 5000,
-            easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
-          }),
-        ]),
-      ])
-    ).start();
-  }, []);
+    return () => {
+      running.forEach((animation) => animation.stop());
+    };
+  }, [heroFade, heroLift, ctaFade, ctaLift, halo, rows]);
 
   const handleProceed = () => {
-    // Bounce animation on press
-    Animated.sequence([
-      Animated.spring(buttonScale, {
-        toValue: 0.92,
-        tension: 100,
-        friction: 3,
-        useNativeDriver: true,
-      }),
-      Animated.spring(buttonScale, {
-        toValue: 1,
-        tension: 100,
-        friction: 3,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      router.push('/auth/choice');
-    });
+    router.push('/auth/choice');
   };
 
-  // Parallax effect for logo based on scroll
-  const logoParallax = scrollY.interpolate({
-    inputRange: [0, 300],
-    outputRange: [0, -50],
-    extrapolate: 'clamp',
-  });
-
-  const logoOpacity = scrollY.interpolate({
-    inputRange: [0, 200],
-    outputRange: [1, 0.3],
-    extrapolate: 'clamp',
-  });
-
-  const isLight = theme.mode === 'light';
+  const surface = isLight ? '#FFFFFF' : '#0C0E11';
+  const hairline = isLight ? 'rgba(17, 24, 39, 0.07)' : 'rgba(255, 255, 255, 0.07)';
+  const chipBg = isLight ? 'rgba(255, 145, 1, 0.10)' : 'rgba(255, 145, 1, 0.14)';
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+    <View style={styles.root}>
       <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
-      
-      {/* Video Background */}
-      
-      {/* Background Gradient - subtle branding */}
+
+      {/* Backdrop */}
       <LinearGradient
-        colors={isLight 
-          ? ['rgba(0, 0, 0, 0.65)', 'rgba(0, 0, 0, 0.45)'] 
-          : ['rgba(0, 0, 0, 0.75)', 'rgba(0, 0, 0, 0.55)']}
+        colors={
+          isLight
+            ? ['#FFF7EC', '#FFFFFF', '#FFFFFF']
+            : ['#140D03', '#050506', '#000000']
+        }
+        locations={[0, 0.45, 1]}
         style={StyleSheet.absoluteFill}
-        start={{ x: 0.5, y: 0 }}
-        end={{ x: 0.5, y: 0.6 }}
       />
 
-      {/* Decorative Orbs with enhanced animations */}
-      <Animated.View style={[styles.orb, styles.orb1, { 
-        backgroundColor: BRAND_ORANGE, 
-        transform: [{ translateY: orb1Y }, { scale: orb1Scale }],
-        opacity: isLight ? 0.08 : 0.15
-      }]} />
-      
-      <Animated.View style={[styles.orb, styles.orb2, { 
-        backgroundColor: BRAND_ORANGE, 
-        transform: [{ translateY: orb2Y }, { scale: orb2Scale }],
-        opacity: isLight ? 0.05 : 0.1
-      }]} />
-      
-      {/* Additional decorative particles */}
-      <Animated.View style={[styles.particle, styles.particle1, { 
-        backgroundColor: BRAND_ORANGE,
-        opacity: shimmerAnim.interpolate({
-          inputRange: [0, 1],
-          outputRange: [0.1, 0.3],
-        })
-      }]} />
-      <Animated.View style={[styles.particle, styles.particle2, { 
-        backgroundColor: BRAND_ORANGE,
-        opacity: shimmerAnim.interpolate({
-          inputRange: [0, 1],
-          outputRange: [0.15, 0.4],
-        })
-      }]} />
+      {/* Soft brand halo, top-right */}
+      <View pointerEvents="none" style={styles.orbitWrap}>
+        <LinearGradient
+          colors={
+            isLight
+              ? ['rgba(255, 145, 1, 0.16)', 'rgba(255, 145, 1, 0)']
+              : ['rgba(255, 145, 1, 0.22)', 'rgba(255, 145, 1, 0)']
+          }
+          style={styles.halo}
+        />
+      </View>
 
-      {/* Theme Toggle */}
-      <ThemeToggle top={insets.top + 10} right={20} />
+      <ThemeToggle top={insets.top + 12} right={20} />
 
-      <Animated.ScrollView 
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + verticalScale(60) }]}
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: insets.top + verticalScale(56),
+            paddingBottom: insets.bottom + verticalScale(32),
+          },
+        ]}
         showsVerticalScrollIndicator={false}
-        scrollEventThrottle={16}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true }
-        )}
       >
-        {/* Header Section with parallax and shimmer */}
-        <Animated.View style={{ 
-          opacity: fadeAnim.interpolate({
-            inputRange: [0, 1],
-            outputRange: [0, 1],
-          }),
-          transform: [
-            { scale: logoScale },
-            { translateY: logoParallax },
-            { 
-              rotate: logoRotate.interpolate({
-                inputRange: [0, 1],
-                outputRange: ['0deg', '5deg'],
-              })
-            }
-          ]
-        }}>
-          <View style={[styles.logoContainer, { 
-            borderColor: isLight ? '#F0F0F0' : '#222',
-            shadowColor: BRAND_ORANGE,
-            shadowOpacity: 0.4,
-            shadowRadius: 20,
-            shadowOffset: { width: 0, height: 0 },
-            elevation: 10,
-          }]}>
-            <Image
-              source={require('@assets/charter keke.png')}
-              style={styles.logoImage}
-              resizeMode="contain"
-            />
-          </View>
-        </Animated.View>
-
-        <Animated.View style={[styles.textContainer, { 
-          opacity: fadeAnim, 
-          transform: [
-            { translateY: slideUpAnim },
-            { 
-              translateY: scrollY.interpolate({
-                inputRange: [0, 300],
-                outputRange: [0, -30],
-                extrapolate: 'clamp',
-              })
-            }
-          ]
-        }]}>
-          <Text style={[styles.appName, { color: theme.colors.primary }]}>Charter Keke</Text>
-          <Text style={[styles.tagline, { color: theme.colors.moving }]}>
-            Moving Nigeria,{'\n'}One Keke at a time.
-          </Text>
-          <View style={styles.pillContainer}>
-            <Animated.View style={[styles.pill, { 
-              backgroundColor: isLight ? '#FFF5E5' : '#331D00',
-              transform: [{
-                scale: shimmerAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [1, 1.05],
-                })
-              }]
-            }]}>
-              <Text style={[styles.pillText, { color: BRAND_ORANGE }]}>Operating in Lagos</Text>
-            </Animated.View>
-          </View>
-        </Animated.View>
-
-        {/* Features List with staggered animations */}
-        <Animated.View style={[styles.featuresContainer, { opacity: fadeAnim, transform: [{ translateY: slideUpAnim }] }]}>
-          {features.map((item, index) => {
-            const featureAnim = index === 0 ? feature1Anim : index === 1 ? feature2Anim : feature3Anim;
-            return (
-              <Animated.View 
-                key={index} 
-                style={[
-                  styles.featureRow, 
-                  { 
-                    backgroundColor: isLight ? '#FFFFFF' : '#121212',
-                    borderColor: isLight ? '#F5F5F5' : '#222',
-                    opacity: featureAnim,
-                    transform: [
-                      {
-                        translateX: featureAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [-50, 0],
-                        })
-                      },
-                      {
-                        scale: featureAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.9, 1],
-                        })
-                      }
-                    ]
-                  }
+        {/* Brand mark */}
+        <Animated.View
+          style={[
+            styles.hero,
+            { opacity: heroFade, transform: [{ translateY: heroLift }] },
+          ]}
+        >
+          <View style={styles.logoWrap}>
+            <Animated.View
+              style={[
+                StyleSheet.absoluteFill,
+                {
+                  opacity: halo.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.35, 0.9],
+                  }),
+                },
+              ]}
+            >
+              <LinearGradient
+                colors={[
+                  isLight ? 'rgba(255,145,1,0.22)' : 'rgba(255,145,1,0.30)',
+                  'rgba(255,145,1,0)',
                 ]}
-              >
-                <Animated.View style={[styles.iconBox, { 
-                  backgroundColor: isLight ? '#FFF5E5' : '#2A1800',
-                  transform: [{
-                    rotate: featureAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: ['-45deg', '0deg'],
-                    })
-                  }]
-                }]}>
-                  <MaterialCommunityIcons name={item.icon} size={24} color={BRAND_ORANGE} />
-                </Animated.View>
-                <View style={styles.featureText}>
-                  <Text style={[styles.featureTitle, { color: theme.colors.textPrimary }]}>{item.title}</Text>
-                  <Text style={[styles.featureDesc, { color: theme.colors.textSecondary }]}>{item.description}</Text>
-                </View>
-              </Animated.View>
-            );
-          })}
+                style={styles.logoGlow}
+              />
+            </Animated.View>
+
+            <View
+              style={[
+                styles.logoRing,
+                {
+                  borderColor: isLight
+                    ? 'rgba(255, 145, 1, 0.34)'
+                    : 'rgba(255, 145, 1, 0.42)',
+                  backgroundColor: isLight
+                    ? 'rgba(255, 255, 255, 0.85)'
+                    : 'rgba(255, 255, 255, 0.04)',
+                },
+              ]}
+            >
+              <Image
+                source={require('@assets/charter keke.png')}
+                style={styles.logo}
+                resizeMode="contain"
+              />
+            </View>
+          </View>
+
+          <Text
+            style={[
+              styles.wordmark,
+              { color: isLight ? '#111827' : '#FFFFFF' },
+            ]}
+          >
+            Charter Keke
+          </Text>
+          <Text style={styles.tagline}>Moving Nigeria, one keke at a time.</Text>
         </Animated.View>
 
-        {/* Bottom Action with pulse effect */}
-        <Animated.View style={[styles.footer, { 
-          opacity: fadeAnim, 
-          transform: [
-            { translateY: slideUpAnim },
-            { scale: buttonScale }
-          ]
-        }]}>
+        {/* Value props */}
+        <View
+          style={[
+            styles.panel,
+            { backgroundColor: surface, borderColor: hairline },
+          ]}
+        >
+          {FEATURES.map((feature, index) => (
+            <Animated.View
+              key={feature.title}
+              style={[
+                styles.row,
+                index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline },
+                {
+                  opacity: rows[index],
+                  transform: [
+                    {
+                      translateY: rows[index].interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [14, 0],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <View style={[styles.chip, { backgroundColor: chipBg }]}>
+                <MaterialCommunityIcons
+                  name={feature.icon}
+                  size={22}
+                  color={BRAND_ORANGE}
+                />
+              </View>
+              <View style={styles.rowCopy}>
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    { color: theme.colors.textPrimary },
+                  ]}
+                >
+                  {feature.title}
+                </Text>
+                <Text
+                  style={[
+                    styles.rowBody,
+                    { color: theme.colors.textSecondary },
+                  ]}
+                >
+                  {feature.description}
+                </Text>
+              </View>
+            </Animated.View>
+          ))}
+        </View>
+
+        {/* CTA */}
+        <Animated.View
+          style={{
+            width: '100%',
+            opacity: ctaFade,
+            transform: [{ translateY: ctaLift }],
+          }}
+        >
           <TouchableOpacity
-            style={styles.button}
-            activeOpacity={0.9}
+            activeOpacity={0.92}
             onPress={handleProceed}
+            accessibilityRole="button"
+            accessibilityLabel="Get started"
+            style={[
+              styles.ctaShadow,
+              {
+                shadowColor: BRAND_ORANGE,
+                shadowOpacity: isLight ? 0.28 : 0.42,
+              },
+            ]}
           >
             <LinearGradient
-              colors={['#F18902', '#E68200']}
+              colors={['#FFAE3D', '#FF9101', '#EE8300']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={styles.gradientButton}
+              style={styles.cta}
             >
-              <Text style={styles.buttonText}>Get Started</Text>
-              <Animated.View style={{
-                transform: [{
-                  translateX: buttonGlow.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, 5],
-                  })
-                }]
-              }}>
-                <MaterialCommunityIcons name="arrow-right" size={20} color="#000" />
-              </Animated.View>
+              <Text style={styles.ctaLabel}>Get Started</Text>
+              <MaterialCommunityIcons name="arrow-right" size={20} color="#0A0A0A" />
             </LinearGradient>
           </TouchableOpacity>
-        </Animated.View>
 
-      </Animated.ScrollView>
+          <Text style={[styles.footnote, { color: theme.colors.textSecondary }]}>
+            Secure payments · Verified drivers · Live trip tracking
+          </Text>
+        </Animated.View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
   },
   content: {
+    flexGrow: 1,
     paddingHorizontal: scale(24),
-    paddingBottom: verticalScale(40),
+    justifyContent: 'space-between',
+  },
+  orbitWrap: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'flex-end',
+  },
+  halo: {
+    width: width * 0.9,
+    height: width * 0.9,
+    borderRadius: width * 0.45,
+    marginTop: -width * 0.28,
+    marginRight: -width * 0.3,
+  },
+  hero: {
     alignItems: 'center',
   },
-  orb: {
-    position: 'absolute',
-    borderRadius: 999,
-  },
-  orb1: {
-    width: width * 0.8,
-    height: width * 0.8,
-    top: -width * 0.4,
-    right: -width * 0.2,
-    // blurRadius removed as it is not a valid view style
-  },
-  orb2: {
-    width: width * 0.6,
-    height: width * 0.6,
-    bottom: height * 0.1,
-    left: -width * 0.3,
-  },
-  particle: {
-    position: 'absolute',
-    borderRadius: 999,
-  },
-  particle1: {
-    width: 80,
-    height: 80,
-    top: height * 0.3,
-    right: width * 0.1,
-  },
-  particle2: {
-    width: 60,
-    height: 60,
-    bottom: height * 0.35,
-    right: width * 0.2,
-  },
-  logoContainer: {
-    width: scale(100),
-    height: scale(100),
-    borderRadius: scale(24),
-    backgroundColor: 'transparent',
-    borderWidth: 1,
+  logoWrap: {
+    width: scale(132),
+    height: scale(132),
+    alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: verticalScale(22),
+  },
+  logoGlow: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: scale(66),
+  },
+  logoRing: {
+    width: scale(112),
+    height: scale(112),
+    borderRadius: scale(34),
+    borderWidth: StyleSheet.hairlineWidth * 2,
     alignItems: 'center',
-    marginBottom: verticalScale(24),
-    elevation: 0,
+    justifyContent: 'center',
   },
-  logoImage: {
-    width: scale(100),
-    height: scale(100),
+  logo: {
+    width: scale(84),
+    height: scale(84),
   },
-  textContainer: {
-    alignItems: 'center',
-    marginBottom: verticalScale(40),
-  },
-  appName: {
-    fontSize: moderateScale(16),
-    fontWeight: '700',
-    letterSpacing: 2,
-    marginBottom: verticalScale(8),
-    textTransform: 'uppercase',
+  wordmark: {
+    fontSize: moderateScale(30),
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   tagline: {
-    fontSize: moderateScale(36),
-    fontWeight: '800',
+    marginTop: verticalScale(8),
+    fontSize: moderateScale(14.5),
+    fontWeight: '500',
+    letterSpacing: 0.2,
+    color: BRAND_ORANGE,
     textAlign: 'center',
-    lineHeight: moderateScale(42),
-    marginBottom: verticalScale(16),
   },
-  pillContainer: {
-    flexDirection: 'row',
-  },
-  pill: {
-    paddingHorizontal: scale(16),
-    paddingVertical: verticalScale(6),
-    borderRadius: 100,
-  },
-  pillText: {
-    fontSize: moderateScale(12),
-    fontWeight: '600',
-  },
-  featuresContainer: {
+  panel: {
     width: '100%',
-    gap: verticalScale(12),
-    marginBottom: verticalScale(30),
-  },
-  featureRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: scale(16),
-    borderRadius: scale(16),
-    borderWidth: 1,
-    gap: scale(16),
-  },
-  iconBox: {
-    width: scale(48),
-    height: scale(48),
-    borderRadius: scale(12),
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  featureText: {
-    flex: 1,
-  },
-  featureTitle: {
-    fontSize: moderateScale(16),
-    fontWeight: '700',
-    marginBottom: verticalScale(2),
-  },
-  featureDesc: {
-    fontSize: moderateScale(14),
-  },
-  footer: {
-    width: '100%',
-  },
-  button: {
-    width: '100%',
-    borderRadius: scale(16),
+    borderRadius: scale(22),
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: scale(18),
+    marginTop: verticalScale(36),
+    marginBottom: verticalScale(28),
     overflow: 'hidden',
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
   },
-  gradientButton: {
+  row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: verticalScale(16),
+  },
+  chip: {
+    width: scale(42),
+    height: scale(42),
+    borderRadius: scale(13),
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: scale(14),
+  },
+  rowCopy: {
+    flex: 1,
+    paddingTop: scale(2),
+  },
+  rowTitle: {
+    fontSize: moderateScale(15.5),
+    fontWeight: '700',
+    letterSpacing: 0.1,
+    marginBottom: verticalScale(4),
+  },
+  rowBody: {
+    fontSize: moderateScale(13),
+    lineHeight: moderateScale(18.5),
+    fontWeight: '400',
+  },
+  ctaShadow: {
+    borderRadius: scale(18),
+    shadowOffset: { width: 0, height: 10 },
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  cta: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: verticalScale(18),
     gap: scale(8),
+    paddingVertical: verticalScale(17),
+    borderRadius: scale(18),
   },
-  buttonText: {
-    color: '#000000',
+  ctaLabel: {
+    color: '#0A0A0A',
     fontSize: moderateScale(16),
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  footnote: {
+    marginTop: verticalScale(14),
+    fontSize: moderateScale(11.5),
+    fontWeight: '500',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+    opacity: 0.8,
   },
 });

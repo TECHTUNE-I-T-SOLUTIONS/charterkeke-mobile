@@ -823,7 +823,7 @@ export default function RideDetailsScreen() {
 
       <ScrollView 
         style={styles.content} 
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: 80 }}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.receiptActions}>
@@ -1033,7 +1033,7 @@ export default function RideDetailsScreen() {
 
         {/* Rating */}
         {rideDetails.status === 'completed' && (
-          <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <View style={[styles.completedRatingCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary, marginBottom: 8 }]}>RATE YOUR EXPERIENCE</Text>
             {Number(rideDetails.rating || 0) > 0 ? (
               <>
@@ -1159,6 +1159,17 @@ const styles = StyleSheet.create({
   fullMapBtnText: { fontSize: 12, fontWeight: '800', color: '#000' },
   content: { flex: 1, padding: 20, marginTop: -40, borderTopLeftRadius: 30, borderTopRightRadius: 30, marginBottom: 66 },
   card: { padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 16, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.03, elevation: 2 },
+  completedRatingCard: {
+    padding: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: scale(28),
+    paddingBottom: scale(24),
+    shadowColor: '#000',
+    shadowOffset: {width: 0, height: 2},
+    shadowOpacity: 0.03,
+    elevation: 2,
+  },
   driverRow: { flexDirection: 'row', alignItems: 'center' },
   driverImageContainer: { position: 'relative' },
   avatar: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#eee' },

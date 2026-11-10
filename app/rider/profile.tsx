@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   StyleSheet,
   StatusBar,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -47,12 +48,16 @@ interface ProfileData {
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { logout, clearCache } = useAuth();
+  const { logout } = useAuth();
   const { theme, mode, toggleTheme } = useTheme();
 
   const [profileData, setProfileData] = useState<ProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showLogout, setShowLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => () => { mountedRef.current = false; }, []);
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -167,15 +172,33 @@ export default function ProfileScreen() {
   }, [profileData?.created_at]);
 
   const handleLogout = async () => {
+    if (loggingOut) return;
+
+    setShowLogout(false);
+    setLoggingOut(true);
+
+    // Leave for the login screen FIRST, while the session is still intact. Clearing
+    // the session first is what used to drop the app on "Unmatched Route": the rider
+    // stack's auth guard fired mid-teardown and redirected to a route that no longer
+    // exists. One frame of the overlay is enough for the spinner to paint.
+    await new Promise<void>((resolve) => setTimeout(() => resolve(), 120));
+
     try {
-      if (clearCache) await clearCache();
+      router.replace('/auth/login-new');
+    } catch (navigationError) {
+      console.warn('❌ [RIDER-PROFILE] Could not navigate to login before logout:', navigationError);
+    }
+
+    try {
+      // Push unregister, server session close, cache wipe and WS teardown run in the
+      // background now — the user is already on the login screen watching this.
       await logout();
-      // Use replace with a slight delay to prevent 404 screen
-      setTimeout(() => {
-        router.replace('/auth/welcome');
-      }, 100);
     } catch (e) {
-      Alert.alert('Error', 'Logout failed');
+      // logout() clears local state even when the server call fails, so the user is
+      // signed out either way; only a hard failure reaches here.
+      console.warn('❌ [RIDER-PROFILE] Logout finished with an error:', e);
+    } finally {
+      if (mountedRef.current) setLoggingOut(false);
     }
   };
 
@@ -184,7 +207,6 @@ export default function ProfileScreen() {
       setDeletingAccount(true);
       setShowDeleteAccount(false);
       await apiService.delete('/user/account');
-      if (clearCache) await clearCache();
       await logout();
       router.replace('/auth/welcome');
     } catch (error) {
@@ -519,6 +541,26 @@ export default function ProfileScreen() {
           setShowUpdateModal(false);
         }}
       />
+
+      <Modal
+        visible={loggingOut}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => undefined}
+      >
+        <View style={styles.logoutOverlay}>
+          <View style={[styles.logoutOverlayCard, { backgroundColor: theme.colors.surface }]}>
+            <ActivityIndicator size="large" color={BRAND.primary} />
+            <Text style={[styles.logoutOverlayTitle, { color: theme.colors.textPrimary }]}>
+              Signing you out…
+            </Text>
+            <Text style={[styles.logoutOverlaySubtitle, { color: theme.colors.textSecondary }]}>
+              Taking you to the login screen
+            </Text>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -586,8 +628,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   headerTitle: { fontSize: 22, fontWeight: '800' },
-  content: { paddingBottom: 60 },
-  profileSection: { alignItems: 'center', marginTop: 6, marginBottom: 16 },
+  content: { paddingBottom: 62 },
+  profileSection: { alignItems: 'center', marginTop: 4, marginBottom: 8 },
   avatarContainer: { position: 'relative', marginBottom: 10 },
   avatar: { width: 88, height: 88, borderRadius: 44, borderWidth: 3, borderColor: BRAND.primary },
   editBadge: {
@@ -625,10 +667,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    marginBottom: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    marginBottom: 4,
     borderWidth: 1,
   },
   menuLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -645,4 +687,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   versionText: { textAlign: 'center', fontSize: 11, fontWeight: '600', marginTop: 14, marginBottom: 8 },
+  logoutOverlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    paddingHorizontal: 32,
+  },
+  logoutOverlayCard: {
+    alignItems: 'center',
+    paddingVertical: 26,
+    paddingHorizontal: 28,
+    borderRadius: 18,
+    gap: 10,
+    minWidth: 210,
+  },
+  logoutOverlayTitle: { fontSize: 15, fontWeight: '800' },
+  logoutOverlaySubtitle: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
 });
