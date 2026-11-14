@@ -20,6 +20,17 @@ interface CancelRideModalProps {
   fareAmount: number;
   cancellationPenaltyPercent: number;
   hasDriverAccepted: boolean;
+  /** Seconds left in the free window (null/undefined when not applicable). */
+  secondsRemainingInFreeWindow?: number | null;
+  /** Server-computed fee; falls back to fare × percent when omitted. */
+  feeAmount?: number | null;
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(safe / 60);
+  const seconds = safe % 60;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
 export default function CancelRideModal({
@@ -31,12 +42,20 @@ export default function CancelRideModal({
   fareAmount,
   cancellationPenaltyPercent,
   hasDriverAccepted,
+  secondsRemainingInFreeWindow,
+  feeAmount,
 }: CancelRideModalProps) {
   const { theme } = useTheme();
   const isLight = theme.mode === 'light';
 
-  const penaltyAmount = fareAmount * cancellationPenaltyPercent;
-  const finalFare = fareAmount - penaltyAmount;
+  const penaltyAmount =
+    typeof feeAmount === 'number' && Number.isFinite(feeAmount)
+      ? feeAmount
+      : fareAmount * cancellationPenaltyPercent;
+  const hasCountdown =
+    isFreeCancellation &&
+    typeof secondsRemainingInFreeWindow === 'number' &&
+    secondsRemainingInFreeWindow > 0;
 
   return (
     <Modal
@@ -69,29 +88,53 @@ export default function CancelRideModal({
                 : 'The free cancellation window has closed. A cancellation fee will be applied.'}
             </Text>
 
-            {!isFreeCancellation && (
-              <View style={[styles.penaltyBox, { backgroundColor: '#FEE2E2', borderColor: '#EF4444' }]}>
-                <View style={styles.penaltyRow}>
-                  <Text style={[styles.penaltyLabel, { color: theme.colors.textSecondary }]}>Original Fare:</Text>
-                  <Text style={[styles.penaltyValue, { color: theme.colors.textPrimary }]}>₦{fareAmount.toLocaleString()}</Text>
-                </View>
-                <View style={styles.penaltyRow}>
-                  <Text style={[styles.penaltyLabel, { color: theme.colors.textSecondary }]}>Cancellation Fee ({cancellationPenaltyPercent * 100}%):</Text>
-                  <Text style={[styles.penaltyValue, { color: '#EF4444' }]}>-₦{penaltyAmount.toLocaleString()}</Text>
-                </View>
-                <View style={[styles.penaltyDivider, { backgroundColor: '#EF4444' }]} />
-                <View style={styles.penaltyRow}>
-                  <Text style={[styles.penaltyLabel, { color: theme.colors.textPrimary, fontWeight: '700' }]}>You'll be charged:</Text>
-                  <Text style={[styles.penaltyValue, { color: '#EF4444', fontWeight: '700' }]}>₦{finalFare.toLocaleString()}</Text>
+            {hasCountdown && (
+              <View
+                style={[
+                  styles.countdownBox,
+                  { backgroundColor: isLight ? '#ECFDF5' : '#064E3B', borderColor: '#10B981' },
+                ]}
+              >
+                <MaterialCommunityIcons name="clock-outline" size={18} color="#10B981" />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.countdownValue, { color: '#10B981' }]}>
+                    {formatCountdown(secondsRemainingInFreeWindow as number)}
+                  </Text>
+                  <Text style={[styles.countdownLabel, { color: '#10B981' }]}>
+                    left to cancel for free
+                  </Text>
                 </View>
               </View>
             )}
 
-            {hasDriverAccepted && (
+            {!isFreeCancellation && (
+              <View style={[styles.penaltyBox, { backgroundColor: '#6c69695e', borderColor: '#EF4444' }]}>
+                <View style={styles.penaltyRow}>
+                  <Text style={[styles.penaltyLabel, { color: theme.colors.textSecondary }]}>Ride fare:</Text>
+                  <Text style={[styles.penaltyValue, { color: theme.colors.textPrimary }]}>₦{fareAmount.toLocaleString()}</Text>
+                </View>
+                <View style={styles.penaltyRow}>
+                  <Text style={[styles.penaltyLabel, { color: theme.colors.textSecondary }]}>Cancellation fee ({Math.round(cancellationPenaltyPercent * 100)}%):</Text>
+                  <Text style={[styles.penaltyValue, { color: '#EF4444' }]}>₦{penaltyAmount.toLocaleString()}</Text>
+                </View>
+                <View style={[styles.penaltyDivider, { backgroundColor: '#EF4444' }]} />
+                <View style={styles.penaltyRow}>
+                  <Text style={[styles.penaltyLabel, { color: theme.colors.textPrimary, fontWeight: '700' }]}>Added to your next ride:</Text>
+                  <Text style={[styles.penaltyValue, { color: '#EF4444', fontWeight: '700' }]}>₦{penaltyAmount.toLocaleString()}</Text>
+                </View>
+                <Text style={[styles.penaltyNote, { color: theme.colors.textSecondary }]}>
+                  The fee is recorded against this cancellation and charged automatically with your next booking.
+                </Text>
+              </View>
+            )}
+
+            {hasDriverAccepted && !hasCountdown && (
               <View style={[styles.infoBox, { backgroundColor: isLight ? '#F3F4F6' : '#374151' }]}>
                 <MaterialCommunityIcons name="information-outline" size={16} color={theme.colors.textSecondary} />
                 <Text style={[styles.infoText, { color: theme.colors.textSecondary }]}>
-                  The driver has already accepted this ride.
+                  {isFreeCancellation
+                    ? 'The driver has accepted this ride, but you are still inside the free window.'
+                    : 'The driver accepted this ride and the free cancellation window has passed.'}
                 </Text>
               </View>
             )}
@@ -194,6 +237,29 @@ const styles = StyleSheet.create({
     height: 1,
     marginVertical: 8,
   },
+  penaltyNote: {
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 8,
+  },
+  countdownBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 12,
+  },
+  countdownValue: {
+    fontSize: 20,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  countdownLabel: {
+    fontSize: 11,
+    marginTop: 1,
+  },
   infoBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -235,5 +301,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
+    textAlign: 'center',
   },
 });

@@ -28,13 +28,18 @@ import { COLORS } from '@/utils/colors';
 import { fetchMapboxRoute } from '@/utils/mapboxDirections';
 import { apiService } from '@/services/api';
 import { supabaseService } from '@/services/supabase';
+import {
+  CANCELLATION_PENALTY_PERCENT,
+  cancelRide,
+  cancelStatusOf,
+  describeCancellationResult,
+  evaluateCancellation,
+  fetchCancellationStatus,
+  type CancelStatus,
+  type CancellationDecision,
+} from '@/services/rideCancellationService';
 
 const { width, height } = Dimensions.get('window');
-
-// ─── Cancellation policy ──────────────────────────────────────────────────────
-// Free-cancel window: Always free if no driver accepted, OR 5 min after driver accepts
-const FREE_CANCEL_AFTER_ACCEPTED_MS  =  5 * 60 * 1000; // 5 min
-const CANCELLATION_PENALTY_PERCENT   = 0.30;            // 30% of fare
 
 interface ActiveRide {
   id: string;
@@ -66,8 +71,6 @@ interface ActiveRide {
   };
   driver_id?: string;
 }
-
-type CancelStatus = 'free' | 'penalty' | 'not_allowed';
 
 export default function ActiveRideScreen() {
   const router = useRouter();
@@ -124,55 +127,58 @@ export default function ActiveRideScreen() {
   const displayDistanceKm = routeDistanceKm || activeRide?.distance_km || 0;
 
   // ─── Cancellation window logic ──────────────────────────────────────────────
-  const cancelStatus = useMemo<CancelStatus>(() => {
-    if (!activeRide) return 'not_allowed';
-    if (activeRideStatus === 'completed' || activeRideStatus === 'cancelled' || activeRideStatus === 'in_progress') return 'not_allowed';
+  // Local policy gives an instant answer; the server decision (when it arrives)
+  // overrides it, since the server is the authority on whether a fee applies.
+  const [serverDecision, setServerDecision] = useState<CancellationDecision | null>(null);
+  const [pendingPenalty, setPendingPenalty] = useState(0);
 
-    const acceptedAt = activeRide.accepted_at ? new Date(activeRide.accepted_at).getTime() : null;
+  const localDecision = useMemo(
+    () => evaluateCancellation(activeRide as any, now),
+    [activeRide, now]
+  );
 
-    // If no driver has accepted yet (pending or dispatched), always free to cancel
-    if (activeRideStatus === 'pending' || activeRideStatus === 'dispatched') {
-      return 'free';
-    }
+  const cancellationDecision = useMemo<CancellationDecision>(() => {
+    if (!serverDecision) return localDecision;
+    // Once the local clock has moved past the server's free window, trust the clock.
+    if (serverDecision.isFree && localDecision.code === 'penalty') return localDecision;
+    return serverDecision;
+  }, [serverDecision, localDecision]);
 
-    // If driver has accepted, check the 5-minute window
-    if (acceptedAt) {
-      // Within 5 minutes of acceptance -> free
-      if ((now - acceptedAt) < FREE_CANCEL_AFTER_ACCEPTED_MS) {
-        return 'free';
-      }
-      // After 5 minutes of acceptance -> penalty
-      return 'penalty';
-    }
+  const cancelStatus = useMemo<CancelStatus>(
+    () => cancelStatusOf(cancellationDecision),
+    [cancellationDecision]
+  );
 
-    // Default to free if no driver accepted
-    return 'free';
-  }, [activeRide, activeRideStatus, now]);
-
-  // Calculate cancellation window countdown
   const cancellationCountdown = useMemo(() => {
-    if (!activeRide) return null;
-    if (activeRideStatus !== 'accepted') return null; // Only show countdown if driver accepted
+    if (cancellationDecision.code !== 'free_within_window') return null;
+    return cancellationDecision.secondsRemainingInFreeWindow > 0
+      ? cancellationDecision.secondsRemainingInFreeWindow
+      : null;
+  }, [cancellationDecision]);
 
-    const acceptedAt = activeRide.accepted_at ? new Date(activeRide.accepted_at).getTime() : null;
+  const cancellationPenaltyPercent = cancellationDecision.feePercent;
+  const cancellationFeeAmount = cancellationDecision.feeAmount;
 
-    // Only show countdown if driver has accepted
-    if (acceptedAt) {
-      const elapsed = now - acceptedAt;
-      const remaining = FREE_CANCEL_AFTER_ACCEPTED_MS - elapsed;
-      if (remaining > 0) return Math.ceil(remaining / 1000); // Return seconds
+  // Reconcile with the server once per ride (and whenever the status changes).
+  useEffect(() => {
+    const rideId = activeRide?.id;
+    if (!rideId) {
+      setServerDecision(null);
+      setPendingPenalty(0);
+      return;
     }
-
-    return null;
-  }, [activeRide, activeRideStatus, now]);
-
-  // Calculate cancellation penalty percentage
-  const cancellationPenaltyPercent = useMemo(() => {
-    if (cancelStatus === 'penalty') {
-      return Math.round(CANCELLATION_PENALTY_PERCENT * 100);
-    }
-    return 0;
-  }, [cancelStatus]);
+    let cancelled = false;
+    fetchCancellationStatus(rideId)
+      .then((result) => {
+        if (cancelled || !result) return;
+        setServerDecision(result.decision);
+        setPendingPenalty(result.pendingCancellationPenalty);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRide?.id, activeRideStatus]);
 
   // ─── Driver arrival check logic (15-minute window) ───────────────────────────
   const startDriverArrivalCheck = (rideId: string) => {
@@ -584,60 +590,40 @@ export default function ActiveRideScreen() {
   };
 
   const confirmCancel = async (isFree: boolean) => {
-    if (!activeRide) {
-      console.error('[CANCEL_RIDE] No active ride to cancel');
+    if (!activeRide?.id) {
       Alert.alert('No Active Ride', 'There is no active ride to cancel.');
       return;
     }
-    
-    if (!activeRide.id) {
-      console.error('[CANCEL_RIDE] Active ride has no ID');
-      Alert.alert('Error', 'Invalid ride ID. Please refresh and try again.');
-      return;
-    }
-    
+
     setCancelling(true);
     try {
-      const penaltyAmount = isFree ? 0 : activeRide.fare_amount * CANCELLATION_PENALTY_PERCENT;
-      const waiveFee = isPending || isFree; // Waive fee if no driver accepted or within free window
-      
-      console.log('[CANCEL_RIDE] Attempting to cancel ride:', {
-        rideId: activeRide.id,
-        isFree,
-        penaltyAmount,
-        waiveFee,
-        rideStatus: activeRide.status,
-      });
-      
-      await apiService.post(`/rides/${activeRide.id}/cancel`, {
+      // The server decides the fee; `waiver` only asks it to waive, it never forces it.
+      const result = await cancelRide(activeRide.id, {
         reason: 'User cancelled',
-        penalty_amount: penaltyAmount,
-        waiver: waiveFee,
+        waiver: isFree,
       });
-      
-      // Success - navigate away
-      router.replace('/rider/booking');
+
+      if (!result.success) {
+        Alert.alert('Cancellation Failed', result.message || 'Please try again.');
+        return;
+      }
+
+      const detail = describeCancellationResult(result);
+      Alert.alert('Ride Cancelled', detail, [
+        { text: 'OK', onPress: () => router.replace('/rider/booking') },
+      ]);
     } catch (err: any) {
       console.error('[CANCEL_RIDE] Cancellation failed:', err);
-      
-      // If ride not found, try to refresh and get the correct ride
+
       if (err?.message?.includes('not found') || err?.status === 404) {
-        console.log('[CANCEL_RIDE] Ride not found, refreshing to get correct ride...');
         await fetchActiveRide();
-        
-        if (activeRide && activeRide.id) {
-          Alert.alert(
-            'Ride Updated',
-            'Your ride information has been updated. Please try cancelling again.',
-            [{ text: 'OK' }]
-          );
+        if (activeRide?.id) {
+          Alert.alert('Ride Updated', 'Your ride information has been updated. Please try cancelling again.');
         } else {
           Alert.alert(
             'Ride Not Found',
             'This ride may have already been cancelled or completed. You will be redirected to the booking screen.',
-            [
-              { text: 'OK', onPress: () => router.replace('/rider/booking') }
-            ]
+            [{ text: 'OK', onPress: () => router.replace('/rider/booking') }]
           );
         }
       } else {
@@ -1458,8 +1444,10 @@ export default function ActiveRideScreen() {
         isLoading={cancelling}
         isFreeCancellation={cancelStatus === 'free'}
         fareAmount={activeRide?.fare_amount || 0}
-        cancellationPenaltyPercent={CANCELLATION_PENALTY_PERCENT}
+        cancellationPenaltyPercent={CANCELLATION_PENALTY_PERCENT / 100}
         hasDriverAccepted={isAccepted}
+        secondsRemainingInFreeWindow={cancellationCountdown}
+        feeAmount={cancellationFeeAmount}
       />
 
       <RideMapFullscreenModal

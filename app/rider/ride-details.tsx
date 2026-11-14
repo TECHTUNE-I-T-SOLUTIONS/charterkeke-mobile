@@ -33,13 +33,20 @@ import { RideReceiptExportModal } from '@/components/RideReceiptExportModal';
 import { RideReceiptTemplate } from '@/components/RideReceiptTemplate';
 import { captureRef } from 'react-native-view-shot';
 import CancelRideModal from '@/components/CancelRideModal';
+import {
+  CANCELLATION_PENALTY_PERCENT,
+  CancelStatus,
+  cancelRide,
+  cancelStatusOf,
+  describeCancellationResult,
+  evaluateCancellation,
+  fetchCancellationStatus,
+} from '@/services/rideCancellationService';
 
 // ─── Cancellation policy ──────────────────────────────────────────────────────
-// Free-cancel window: Always free if no driver accepted, OR 5 min after driver accepts
-const FREE_CANCEL_AFTER_ACCEPTED_MS  =  5 * 60 * 1000; // 5 min
-const CANCELLATION_PENALTY_PERCENT   = 0.30;            // 30% of fare
-
-type CancelStatus = 'free' | 'penalty' | 'not_allowed';
+// All rules live in services/rideCancellationService so every screen agrees with
+// the server: free before a driver accepts, 5 minutes free after accepting, then
+// a 30% fee recorded against the rider's next booking.
 
 interface RideData {
   id: string;
@@ -155,60 +162,40 @@ export default function RideDetailsScreen() {
     return () => clearInterval(interval);
   }, []);
 
-  // Cancellation status logic
-  const cancelStatus = useMemo<CancelStatus>(() => {
-    if (!rideDetails) return 'not_allowed';
-    const currentStatus = String(rideDetails.status || '').toLowerCase();
-    if (currentStatus === 'completed' || currentStatus === 'cancelled' || currentStatus === 'in_progress') return 'not_allowed';
+  // Cancellation gate — same rules as the server, recomputed every second so the
+  // countdown and the button label stay accurate.
+  const cancellationDecision = useMemo(
+    () =>
+      evaluateCancellation(
+        rideDetails
+          ? { ...rideDetails, accepted_at: driverAcceptedAt || rideDetails.accepted_at }
+          : null,
+        now
+      ),
+    [rideDetails, driverAcceptedAt, now]
+  );
 
-    // Use driverAcceptedAt state or fall back to rideDetails.accepted_at
-    const acceptedAt = driverAcceptedAt ? new Date(driverAcceptedAt).getTime() : null;
+  const cancelStatus: CancelStatus = cancelStatusOf(cancellationDecision);
+  const cancellationCountdown =
+    cancellationDecision.secondsRemainingInFreeWindow > 0
+      ? cancellationDecision.secondsRemainingInFreeWindow
+      : null;
+  const cancellationPenaltyPercent = cancellationDecision.feePercent;
+  const cancellationFeeAmount = cancellationDecision.feeAmount;
 
-    // If no driver has accepted yet (pending or dispatched), always free to cancel
-    if (currentStatus === 'pending' || currentStatus === 'dispatched') {
-      return 'free';
-    }
-
-    // If driver has accepted, check the 5-minute window
-    if (acceptedAt) {
-      // Within 5 minutes of acceptance -> free
-      if ((now - acceptedAt) < FREE_CANCEL_AFTER_ACCEPTED_MS) {
-        return 'free';
-      }
-      // After 5 minutes of acceptance -> penalty
-      return 'penalty';
-    }
-
-    // Default to free if no driver accepted
-    return 'free';
-  }, [rideDetails, driverAcceptedAt, now]);
-
-  // Calculate cancellation window countdown
-  const cancellationCountdown = useMemo(() => {
-    if (!rideDetails) return null;
-    const currentStatus = String(rideDetails.status || '').toLowerCase();
-    if (currentStatus !== 'accepted') return null; // Only show countdown if driver accepted
-
-    // Use driverAcceptedAt state or fall back to rideDetails.accepted_at
-    const acceptedAt = driverAcceptedAt ? new Date(driverAcceptedAt).getTime() : null;
-
-    // Only show countdown if driver has accepted
-    if (acceptedAt) {
-      const elapsed = now - acceptedAt;
-      const remaining = FREE_CANCEL_AFTER_ACCEPTED_MS - elapsed;
-      if (remaining > 0) return Math.ceil(remaining / 1000); // Return seconds
-    }
-
-    return null;
-  }, [rideDetails, driverAcceptedAt, now]);
-
-  // Calculate cancellation penalty percentage
-  const cancellationPenaltyPercent = useMemo(() => {
-    if (cancelStatus === 'penalty') {
-      return Math.round(CANCELLATION_PENALTY_PERCENT * 100);
-    }
-    return 0;
-  }, [cancelStatus]);
+  // Reconcile with the server clock once the ride is loaded (cheap, cached 15s).
+  const [pendingPenalty, setPendingPenalty] = useState(0);
+  useEffect(() => {
+    const rideId = rideDetails?.id || rideIdParam;
+    if (!rideId) return;
+    let alive = true;
+    fetchCancellationStatus(String(rideId)).then((result) => {
+      if (alive && result) setPendingPenalty(result.pendingCancellationPenalty);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [rideDetails?.id, rideIdParam]);
 
   const handleCancelRide = () => {
     if (!rideDetails) return;
@@ -220,22 +207,31 @@ export default function RideDetailsScreen() {
     await confirmCancel(waiveFee);
   };
 
-  const confirmCancel = async (isFree: boolean) => {
+  const confirmCancel = async (_isFree: boolean) => {
     if (!rideDetails) return;
     setCancelling(true);
     try {
-      const penaltyAmount = isFree ? 0 : (rideDetails.fare_amount || 0) * CANCELLATION_PENALTY_PERCENT;
-      const currentStatus = String(rideDetails.status || '').toLowerCase();
-      const waiveFee = currentStatus === 'pending' || currentStatus === 'dispatched' || isFree;
-      await apiService.post(`/rides/${rideDetails.id}/cancel`, {
-        reason: 'User cancelled',
-        penalty_amount: penaltyAmount,
-        waiver: waiveFee,
-      });
-      showSuccess('Ride Cancelled', 'Your ride has been cancelled.');
-      router.replace('/rider/rides-history');
+      const result = await cancelRide(rideDetails.id, { reason: 'User cancelled' });
+
+      if (result.cancellationFee > 0) {
+        Alert.alert(
+          'Ride Cancelled — Fee Applied',
+          `${describeCancellationResult(result)}${
+            result.pendingCancellationPenalty > 0
+              ? `\n\nTotal pending on your next ride: ₦${result.pendingCancellationPenalty.toLocaleString()}`
+              : ''
+          }`,
+          [{ text: 'OK', onPress: () => router.replace('/rider/rides-history') }]
+        );
+      } else {
+        showSuccess('Ride Cancelled', describeCancellationResult(result));
+        router.replace('/rider/rides-history');
+      }
     } catch (err: any) {
-      showError('Cancellation Failed', err?.message || 'Please try again.');
+      showError(
+        'Cancellation Failed',
+        err?.response?.data?.error || err?.message || 'Please try again.'
+      );
     } finally {
       setCancelling(false);
     }
@@ -1020,13 +1016,35 @@ export default function RideDetailsScreen() {
               color={cancelStatus === 'free' ? '#16a34a' : '#ef4444'}
             />
             <Text style={{ color: cancelStatus === 'free' ? '#15803d' : '#b91c1c', fontSize: 12, flex: 1, lineHeight: 17 }}>
-              {String(rideDetails.status || '').toLowerCase() === 'pending' || String(rideDetails.status || '').toLowerCase() === 'dispatched'
+              {cancellationDecision.code === 'free_before_accept'
                 ? 'Free cancellation available while waiting for driver'
                 : cancelStatus === 'free' && cancellationCountdown !== null
                   ? `Free cancellation window: ${Math.floor(cancellationCountdown / 60)}:${(cancellationCountdown % 60).toString().padStart(2, '0')} remaining`
                   : cancelStatus === 'penalty'
-                    ? `Free cancellation window closed. Cancelling now incurs a ${cancellationPenaltyPercent}% fee`
+                    ? `Free cancellation window closed. Cancelling now adds a ₦${cancellationFeeAmount.toLocaleString()} (${cancellationPenaltyPercent}%) fee to your next ride`
                     : 'Free cancellation window active'}
+            </Text>
+          </View>
+        )}
+
+        {/* Pending cancellation fine carried into the next booking */}
+        {pendingPenalty > 0 && (
+          <View
+            style={{
+              marginTop: 10,
+              borderRadius: 12,
+              backgroundColor: '#fef2f2',
+              borderWidth: 1,
+              borderColor: '#fecaca',
+              padding: 12,
+              flexDirection: 'row',
+              gap: 10,
+              alignItems: 'flex-start',
+            }}
+          >
+            <MaterialCommunityIcons name="cash-remove" size={18} color="#b91c1c" />
+            <Text style={{ color: '#b91c1c', fontSize: 12, flex: 1, lineHeight: 17 }}>
+              ₦{pendingPenalty.toLocaleString()} in cancellation fees will be added to your next ride fare.
             </Text>
           </View>
         )}
@@ -1108,8 +1126,10 @@ export default function RideDetailsScreen() {
         isLoading={cancelling}
         isFreeCancellation={cancelStatus === 'free'}
         fareAmount={rideDetails?.fare_amount || 0}
-        cancellationPenaltyPercent={CANCELLATION_PENALTY_PERCENT}
+        cancellationPenaltyPercent={CANCELLATION_PENALTY_PERCENT / 100}
         hasDriverAccepted={String(rideDetails?.status || '').toLowerCase() === 'accepted'}
+        secondsRemainingInFreeWindow={cancellationCountdown}
+        feeAmount={cancellationFeeAmount}
       />
 
       <RideMapFullscreenModal

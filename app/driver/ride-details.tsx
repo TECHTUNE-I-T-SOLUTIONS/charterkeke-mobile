@@ -11,6 +11,7 @@ import {
   Dimensions,
   Image,
   Modal,
+  TextInput,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,6 +36,13 @@ import { captureRef } from 'react-native-view-shot';
 import { useDriverLocationTracking } from '@/hooks/useDriverLocationTracking';
 import { calculateDistance } from '@/utils/geofencing';
 import { ProximityAlertModal } from '@/components/ProximityAlertModal';
+import {
+  handoverSecondsRemaining,
+  formatHandoverCountdown,
+  requestHandover,
+  withdrawHandover,
+  fetchHandoverStatus,
+} from '@/services/rideHandoverService';
 
 const { width } = Dimensions.get('window');
 const PLATFORM_FEE_PERCENTAGE = 0.15;
@@ -64,6 +72,11 @@ export default function RideDetailsScreen() {
   const [showCompletionModal, setShowCompletionModal] = useState(false);
   const [verifyingLocation, setVerifyingLocation] = useState(false);
   const [locationVerified, setLocationVerified] = useState(false);
+  const [handoverVisible, setHandoverVisible] = useState(false);
+  const [handoverReason, setHandoverReason] = useState('');
+  const [handoverLoading, setHandoverLoading] = useState(false);
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const [handoverSeconds, setHandoverSeconds] = useState(0);
   const receiptRef = useRef<View>(null);
   const etaPersistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPersistedEtaRef = useRef<number | null>(null);
@@ -384,8 +397,76 @@ export default function RideDetailsScreen() {
   const driverEarnings = Number(ride?.driver_earnings ?? fareAmount - platformFee);
   const isAwaitingAcceptance = rideStatus === 'pending' || rideStatus === 'dispatched';
   const isCompleted = rideStatus === 'completed';
+  const isCancelled = rideStatus === 'cancelled';
   const nextTripStatus = rideStatus === 'accepted' ? 'in_progress' : 'completed';
-  const primaryActionLabel = isAwaitingAcceptance ? 'Accept Ride' : rideStatus === 'accepted' ? 'Start Trip' : 'Complete Trip';
+  const primaryActionLabel = isAwaitingAcceptance ? 'Accept Ride' : rideStatus === 'accepted' ? 'Start Trip' : rideStatus === 'cancelled' ? '' : 'Complete Trip';
+
+  // --- Ride handover -------------------------------------------------------
+  // Drivers cannot cancel an accepted ride. Inside the same free window the
+  // rider has, they can ask for it to be handed to another driver instead.
+  useEffect(() => {
+    if (rideStatus !== 'accepted') {
+      setHandoverSeconds(0);
+      return;
+    }
+    const acceptedAt = ride?.accepted_at || ride?.acceptedAt || null;
+    const tick = () => setHandoverSeconds(handoverSecondsRemaining(acceptedAt));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [rideStatus, ride?.accepted_at, ride?.acceptedAt]);
+
+  useEffect(() => {
+    let active = true;
+    if (!activeRideId || rideStatus !== 'accepted') {
+      setHandoverOpen(false);
+      return;
+    }
+    fetchHandoverStatus(String(activeRideId)).then((status) => {
+      if (active) setHandoverOpen(status.hasOpenRequest);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeRideId, rideStatus]);
+
+  const handleSubmitHandover = async () => {
+    if (!activeRideId) return;
+    setHandoverLoading(true);
+    try {
+      const result = await requestHandover(String(activeRideId), handoverReason.trim());
+      if (!result.success) {
+        showError(result.message);
+        return;
+      }
+      setHandoverOpen(true);
+      setHandoverVisible(false);
+      setHandoverReason('');
+      showSuccess(
+        'Nearby drivers have been notified. Stay with the rider until another driver takes the ride.'
+      );
+    } catch (err: any) {
+      showError(err?.message || 'Could not request a handover');
+    } finally {
+      setHandoverLoading(false);
+    }
+  };
+
+  const handleWithdrawHandover = async () => {
+    if (!activeRideId) return;
+    setHandoverLoading(true);
+    try {
+      const result = await withdrawHandover(String(activeRideId));
+      if (result.success) {
+        setHandoverOpen(false);
+        showSuccess('Request withdrawn — you are keeping this ride.');
+      } else {
+        showError(result.message);
+      }
+    } finally {
+      setHandoverLoading(false);
+    }
+  };
 
   // Move handleUpdate here so it's accessible from modal
   const handleUpdate = async (status: string, bypassModal: boolean = false) => {
@@ -727,7 +808,7 @@ export default function RideDetailsScreen() {
         </View>
 
         {/* Actions */}
-        {!isCompleted && (
+        {!isCompleted && !isCancelled && (
           <>
             {rideStatus === 'accepted' && (
               <TouchableOpacity
@@ -762,6 +843,72 @@ export default function RideDetailsScreen() {
                 <Text style={styles.btnText}>{primaryActionLabel}</Text>
               )}
             </TouchableOpacity>
+
+            {/* Handover — only while the ride is accepted and inside the window */}
+            {rideStatus === 'accepted' && !isAwaitingAcceptance && (
+              <>
+                {handoverOpen ? (
+                  <TouchableOpacity
+                    onPress={handleWithdrawHandover}
+                    disabled={handoverLoading}
+                    style={[
+                      styles.mainBtn,
+                      {
+                        marginTop: 12,
+                        backgroundColor: 'rgba(245, 158, 11, 0.10)',
+                        borderColor: '#f59e0b',
+                        borderWidth: 1.5,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.btnText, { color: '#b45309' }]}>
+                      {handoverLoading
+                        ? 'Withdrawing…'
+                        : 'Handover requested — waiting for a driver (tap to withdraw)'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : handoverSeconds > 0 ? (
+                  <TouchableOpacity
+                    onPress={() => setHandoverVisible(true)}
+                    style={[
+                      styles.mainBtn,
+                      {
+                        marginTop: 12,
+                        backgroundColor: theme.colors.surface,
+                        borderColor: theme.colors.border,
+                        borderWidth: 1,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.btnText, { color: theme.colors.textPrimary }]}>
+                      Hand Over Ride ({formatHandoverCountdown(handoverSeconds)})
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    onPress={() =>
+                      showError(
+                        'The handover window has closed. If you cannot complete this ride, contact support so it can be reassigned.'
+                      )
+                    }
+                    style={[
+                      styles.mainBtn,
+                      {
+                        marginTop: 12,
+                        backgroundColor: theme.colors.surface,
+                        borderColor: theme.colors.border,
+                        borderWidth: 1,
+                        marginBottom: 140,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.btnText, { color: theme.colors.textPrimary }]}>
+                      Can’t complete this ride?
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
           </>
         )}
 
@@ -776,8 +923,124 @@ export default function RideDetailsScreen() {
         </View>
       )}
 
+      {isCancelled && (
+        <View style={[styles.completeCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, paddingBottom: 66, marginBottom: 146, marginTop: 16 }]}>
+          <Text style={[styles.totalLabel, { color: theme.colors.textPrimary, marginBottom: 12 }]}>The Ride has been Cancelled</Text>
+          <TouchableOpacity onPress={() => router.back()} style={[styles.receiptBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}>
+            <MaterialCommunityIcons name="arrow-left" size={18} color={theme.colors.textPrimary} />
+            <Text style={[styles.receiptBtnText, { color: theme.colors.textPrimary }]}>Go Back</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+
 
       </ScrollView>
+      {/* Handover request */}
+      <Modal
+        visible={handoverVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setHandoverVisible(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            justifyContent: 'flex-end',
+            paddingHorizontal: scale(20),
+            paddingBottom: scale(20),
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderWidth: 1,
+              borderRadius: scale(16),
+              padding: scale(18),
+            }}
+          >
+            <Text
+              style={{
+                fontSize: scale(18),
+                fontWeight: 'bold',
+                color: theme.colors.textPrimary,
+                marginBottom: scale(8),
+              }}
+            >
+              Hand this ride over?
+            </Text>
+            <Text
+              style={{
+                fontSize: scale(13),
+                color: theme.colors.textSecondary,
+                marginBottom: scale(14),
+              }}
+            >
+              Nearby drivers will be notified and the first one to accept takes the ride. You stay
+              responsible for it until then. Available for {formatHandoverCountdown(handoverSeconds)}{' '}
+              more.
+            </Text>
+            <TextInput
+              value={handoverReason}
+              onChangeText={setHandoverReason}
+              placeholder="Why can't you complete this ride? (optional)"
+              placeholderTextColor={theme.colors.textSecondary}
+              multiline
+              style={{
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                borderRadius: scale(8),
+                padding: scale(12),
+                minHeight: scale(70),
+                color: theme.colors.textPrimary,
+                fontSize: scale(14),
+                marginBottom: scale(16),
+                textAlignVertical: 'top',
+              }}
+            />
+            <View style={{ flexDirection: 'row', gap: scale(12) }}>
+              <TouchableOpacity
+                onPress={() => setHandoverVisible(false)}
+                style={{
+                  flex: 1,
+                  paddingVertical: scale(12),
+                  borderRadius: scale(8),
+                  borderWidth: 1,
+                  borderColor: theme.colors.border,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ fontWeight: '600', color: theme.colors.textPrimary, fontSize: scale(14) }}>
+                  Keep Ride
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSubmitHandover}
+                disabled={handoverLoading}
+                style={{
+                  flex: 1,
+                  paddingVertical: scale(12),
+                  borderRadius: scale(8),
+                  backgroundColor: BRAND.primary,
+                  alignItems: 'center',
+                  opacity: handoverLoading ? 0.6 : 1,
+                }}
+              >
+                {handoverLoading ? (
+                  <ActivityIndicator color="#000" />
+                ) : (
+                  <Text style={{ fontWeight: '700', color: '#000', fontSize: scale(14) }}>
+                    Request Handover
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <RideMapFullscreenModal
         visible={showFullMap}
         title="Ride Map"
@@ -994,7 +1257,7 @@ const styles = StyleSheet.create({
   divider: { height: 1, marginVertical: 8 },
   totalLabel: { fontSize: 14, fontWeight: '700' },
   totalValue: { fontSize: 18, fontWeight: '800' },
-  mainBtn: { height: 56, borderRadius: 16, justifyContent: 'center', alignItems: 'center', marginBottom: 140 },
+  mainBtn: { height: 56, borderRadius: 16, justifyContent: 'center', alignItems: 'center', },
   busyAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   btnText: { fontSize: 16, fontWeight: '800', color: '#000' },
   receiptActions: { flexDirection: 'row', gap: 12, marginBottom: 16 },

@@ -11,6 +11,7 @@ import {
   Dimensions,
   TextInput,
   Alert,
+  Modal,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,6 +26,13 @@ import Card from '@/components/ui/Card';
 import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
 import { COLORS } from '@/utils/colors';
 import { ProximityAlertModal } from '@/components/ProximityAlertModal';
+import {
+  handoverSecondsRemaining,
+  formatHandoverCountdown,
+  requestHandover,
+  withdrawHandover,
+  fetchHandoverStatus,
+} from '@/services/rideHandoverService';
 
 const { width, height } = Dimensions.get('window');
 const scale = (size: number) => (width / 375) * size;
@@ -51,6 +59,11 @@ export default function DriverActiveRideScreen() {
   const [ride, setRide] = useState<any>(currentRide || null);
   const [rideStatus, setRideStatus] = useState<'accepted' | 'arrived' | 'started' | 'completed'>('accepted');
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [handoverVisible, setHandoverVisible] = useState(false);
+  const [handoverReason, setHandoverReason] = useState('');
+  const [handoverLoading, setHandoverLoading] = useState(false);
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  const [handoverSeconds, setHandoverSeconds] = useState(0);
   const [odometer, setOdometer] = useState('0.0');
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -190,6 +203,87 @@ export default function DriverActiveRideScreen() {
       setActionLoading(false);
     }
   }, [rideId, currentLocation?.latitude, currentLocation?.longitude, ride?.pickup_latitude, ride?.pickupLat, currentRide?.pickupLocation]);
+
+  // Drivers cannot cancel an accepted ride. Inside the same free window the
+  // rider has, they can ask for a handover instead; after that, support.
+  const handleNeedHelp = useCallback(() => {
+    setShowCancelConfirm(false);
+    Alert.alert(
+      'Need to be reassigned?',
+      'You cannot cancel a ride you have accepted — the rider is depending on you. ' +
+        'If you genuinely cannot complete this trip (breakdown, emergency, unsafe pickup), ' +
+        'contact support and they will reassign the ride without it counting against you.',
+      [
+        { text: 'Keep Ride', style: 'cancel' },
+        {
+          text: 'Contact Support',
+          onPress: () => router.push('/driver/help-and-support' as any),
+        },
+      ]
+    );
+  }, [router]);
+
+  // Tick the handover window down from the ride's acceptance time.
+  useEffect(() => {
+    if (rideStatus !== 'accepted') {
+      setHandoverSeconds(0);
+      return;
+    }
+    const acceptedAt = ride?.accepted_at || ride?.acceptedAt || null;
+    const tick = () => setHandoverSeconds(handoverSecondsRemaining(acceptedAt));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [rideStatus, ride?.accepted_at, ride?.acceptedAt]);
+
+  // Does this ride already have an open handover request?
+  useEffect(() => {
+    let active = true;
+    if (!rideId || rideStatus !== 'accepted') return;
+    fetchHandoverStatus(rideId).then((status) => {
+      if (active) setHandoverOpen(status.hasOpenRequest);
+    });
+    return () => {
+      active = false;
+    };
+  }, [rideId, rideStatus]);
+
+  const handleSubmitHandover = useCallback(async () => {
+    if (!rideId) return;
+    setHandoverLoading(true);
+    try {
+      const result = await requestHandover(rideId, handoverReason.trim());
+      if (!result.success) {
+        Alert.alert('Handover not available', result.message);
+        return;
+      }
+      setHandoverOpen(true);
+      setHandoverVisible(false);
+      setHandoverReason('');
+      Alert.alert(
+        'Handover requested',
+        'Nearby drivers have been notified. Stay with the rider until another driver takes the ride — you are still responsible for it until then.'
+      );
+    } finally {
+      setHandoverLoading(false);
+    }
+  }, [rideId, handoverReason]);
+
+  const handleWithdrawHandover = useCallback(async () => {
+    if (!rideId) return;
+    setHandoverLoading(true);
+    try {
+      const result = await withdrawHandover(rideId);
+      if (result.success) {
+        setHandoverOpen(false);
+        Alert.alert('Request withdrawn', 'You are keeping this ride.');
+      } else {
+        Alert.alert('Could not withdraw', result.message);
+      }
+    } finally {
+      setHandoverLoading(false);
+    }
+  }, [rideId]);
 
   // "Start Ride" — transitions the ride to in_progress (fires Trip Started push).
   const handleStartRide = useCallback(async () => {
@@ -512,26 +606,74 @@ export default function DriverActiveRideScreen() {
                 size="large"
                 disabled={actionLoading || !rideId}
               />
-              <TouchableOpacity
-                onPress={() => setShowCancelConfirm(true)}
-                style={{
-                  paddingVertical: scale(12),
-                  borderRadius: scale(8),
-                  borderWidth: 2,
-                  borderColor: colors.border,
-                }}
-              >
-                <Text
+              {handoverOpen ? (
+                <TouchableOpacity
+                  onPress={handleWithdrawHandover}
+                  disabled={handoverLoading}
                   style={{
-                    textAlign: 'center',
-                    fontWeight: '600',
-                    color: colors.textSecondary,
-                    fontSize: scale(14),
+                    paddingVertical: scale(12),
+                    borderRadius: scale(8),
+                    borderWidth: 2,
+                    borderColor: '#f59e0b',
+                    backgroundColor: 'rgba(245, 158, 11, 0.08)',
                   }}
                 >
-                  Cancel Ride
-                </Text>
-              </TouchableOpacity>
+                  <Text
+                    style={{
+                      textAlign: 'center',
+                      fontWeight: '600',
+                      color: '#b45309',
+                      fontSize: scale(14),
+                    }}
+                  >
+                    {handoverLoading
+                      ? 'Withdrawing…'
+                      : 'Handover requested — waiting for a driver (tap to withdraw)'}
+                  </Text>
+                </TouchableOpacity>
+              ) : handoverSeconds > 0 ? (
+                <TouchableOpacity
+                  onPress={() => setHandoverVisible(true)}
+                  style={{
+                    paddingVertical: scale(12),
+                    borderRadius: scale(8),
+                    borderWidth: 2,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text
+                    style={{
+                      textAlign: 'center',
+                      fontWeight: '600',
+                      color: colors.textSecondary,
+                      fontSize: scale(14),
+                    }}
+                  >
+                    Hand Over Ride ({formatHandoverCountdown(handoverSeconds)})
+                  </Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  onPress={handleNeedHelp}
+                  style={{
+                    paddingVertical: scale(12),
+                    borderRadius: scale(8),
+                    borderWidth: 2,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text
+                    style={{
+                      textAlign: 'center',
+                      fontWeight: '600',
+                      color: colors.textSecondary,
+                      fontSize: scale(14),
+                    }}
+                  >
+                    Can't complete this ride?
+                  </Text>
+                </TouchableOpacity>
+              )}
             </>
           )}
 
@@ -558,18 +700,18 @@ export default function DriverActiveRideScreen() {
         </ScrollView>
       )}
 
-      {/* Cancel Confirmation */}
-      {showCancelConfirm && (
+      {/* Handover request */}
+      <Modal
+        visible={handoverVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setHandoverVisible(false)}
+      >
         <View
           style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
+            flex: 1,
             backgroundColor: 'rgba(0,0,0,0.5)',
             justifyContent: 'flex-end',
-            zIndex: 1000,
             paddingHorizontal: scale(20),
             paddingBottom: scale(20),
           }}
@@ -580,23 +722,43 @@ export default function DriverActiveRideScreen() {
                 fontSize: scale(18),
                 fontWeight: 'bold',
                 color: colors.text,
-                marginBottom: scale(12),
+                marginBottom: scale(8),
               }}
             >
-              Cancel Ride?
+              Hand this ride over?
             </Text>
             <Text
               style={{
-                fontSize: scale(14),
+                fontSize: scale(13),
                 color: colors.textSecondary,
-                marginBottom: scale(20),
+                marginBottom: scale(14),
               }}
             >
-              Are you sure? This may affect your rating.
+              Nearby drivers will be notified and the first one to accept takes the ride. You stay
+              responsible for it until then. Available for {formatHandoverCountdown(handoverSeconds)}{' '}
+              more.
             </Text>
+            <TextInput
+              value={handoverReason}
+              onChangeText={setHandoverReason}
+              placeholder="Why can't you complete this ride? (optional)"
+              placeholderTextColor={colors.textSecondary}
+              multiline
+              style={{
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: scale(8),
+                padding: scale(12),
+                minHeight: scale(70),
+                color: colors.text,
+                fontSize: scale(14),
+                marginBottom: scale(16),
+                textAlignVertical: 'top',
+              }}
+            />
             <View style={{ flexDirection: 'row', gap: scale(12) }}>
               <TouchableOpacity
-                onPress={() => setShowCancelConfirm(false)}
+                onPress={() => setHandoverVisible(false)}
                 style={{
                   flex: 1,
                   paddingVertical: scale(12),
@@ -618,18 +780,16 @@ export default function DriverActiveRideScreen() {
               </TouchableOpacity>
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Cancel"
-                  onPress={() => {
-                    setShowCancelConfirm(false);
-                    router.replace('/driver/home');
-                  }}
+                  title={handoverLoading ? 'Requesting…' : 'Request Handover'}
+                  onPress={handleSubmitHandover}
                   isDark={isDark}
+                  disabled={handoverLoading}
                 />
               </View>
             </View>
           </Card>
         </View>
-      )}
+      </Modal>
     </SafeAreaView>
   );
 }

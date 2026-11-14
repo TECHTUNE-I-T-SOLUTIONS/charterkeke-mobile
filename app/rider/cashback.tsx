@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,32 +8,40 @@ import {
   Alert,
   ActivityIndicator,
   Modal,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useTheme } from '@/context/ThemeContext';
-import { apiService } from '@/services/api';
 import Animated, {
   Easing,
   useSharedValue,
   withTiming,
   useAnimatedStyle,
 } from 'react-native-reanimated';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
-const CHEST_OPENED_KEY = '@charter_keke_chest_opened';
+import {
+  CashbackHistoryEntry,
+  CashbackOverview,
+  CashbackReward,
+  claimFirstRideReward,
+  fetchCashbackOverview,
+  getProgramName,
+  peekCashbackOverview,
+} from '@/services/cashbackService';
 
 const TreasureChestModal = ({
   visible,
   onClose,
   discountPercentage,
   alreadyRevealed,
+  justClaimed,
 }: {
   visible: boolean;
   onClose: () => void;
   discountPercentage: number | null;
   alreadyRevealed: boolean;
+  justClaimed: boolean;
 }) => {
   const scaleValue = useSharedValue(alreadyRevealed ? 1 : 0);
   const [isOpen, setIsOpen] = useState(alreadyRevealed);
@@ -102,7 +110,7 @@ const TreasureChestModal = ({
               </Text>
               <TouchableOpacity style={styles.claimButton} onPress={onClose}>
                 <Text style={styles.claimButtonText}>
-                  {alreadyRevealed ? 'Great!' : 'Claim Reward'}
+                  {justClaimed ? 'Claim Reward' : 'Great!'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -113,76 +121,133 @@ const TreasureChestModal = ({
   );
 };
 
+const STATUS_STYLES: Record<
+  string,
+  { bg: string; text: string; icon: keyof typeof MaterialCommunityIcons.glyphMap; label: string }
+> = {
+  earned: { bg: '#ECFDF5', text: '#047857', icon: 'check-circle', label: 'Available' },
+  used: { bg: '#EFF6FF', text: '#1D4ED8', icon: 'check', label: 'Used' },
+  expired: { bg: '#F3F4F6', text: '#6B7280', icon: 'clock-alert-outline', label: 'Expired' },
+  cancelled: { bg: '#FEF2F2', text: '#B91C1C', icon: 'close-circle', label: 'Cancelled' },
+};
+
+function formatMoney(value: number) {
+  return `₦${Number(value || 0).toLocaleString()}`;
+}
+
+function formatDate(value: string | null) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export default function RiderCashback() {
   const router = useRouter();
   const { theme } = useTheme();
   const [loading, setLoading] = useState(true);
-  const [cashbackData, setCashbackData] = useState<any>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [cashbackData, setCashbackData] = useState<CashbackOverview | null>(null);
   const [treasureModalVisible, setTreasureModalVisible] = useState(false);
-  // Whether the user has ever opened the chest (persisted in AsyncStorage)
-  const [chestOpenedBefore, setChestOpenedBefore] = useState(false);
+  const [justClaimed, setJustClaimed] = useState(false);
+  const mounted = useRef(true);
 
   useEffect(() => {
-    loadAll();
-  }, []);
-
-  const loadAll = async () => {
-    // Check AsyncStorage first for persisted chest-opened state
-    try {
-      const stored = await AsyncStorage.getItem(CHEST_OPENED_KEY);
-      if (stored === 'true') setChestOpenedBefore(true);
-    } catch (_) {}
-    await loadCashbackData();
-  };
-
-  const loadCashbackData = async () => {
-    try {
-      setLoading(true);
-      const response = await apiService.get('/user/cashback');
-      setCashbackData(response);
-    } catch (error: any) {
-      console.error('Failed to load cashback data:', error);
-      setCashbackData(null);
-      Alert.alert('Error', 'Unable to load cashback data');
-    } finally {
+    mounted.current = true;
+    // Paint instantly from cache when we have it, then refresh in the background.
+    const cached = peekCashbackOverview();
+    if (cached) {
+      setCashbackData(cached);
       setLoading(false);
     }
-  };
+    loadCashbackData({ force: true });
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  // The first_ride reward from the API — if it exists, user already unlocked it
-  const firstRideReward = cashbackData?.availableRewards?.find(
-    (r: any) => r.cashback_programs?.program_type === 'first_ride'
-  );
+  const loadCashbackData = useCallback(async (options?: { force?: boolean }) => {
+    try {
+      if (!options?.force) setLoading(true);
+      const overview = await fetchCashbackOverview({ force: options?.force });
+      if (mounted.current) setCashbackData(overview);
+    } catch (error: any) {
+      console.error('Failed to load cashback data:', error);
+      if (mounted.current && !cashbackData) {
+        Alert.alert('Error', 'Unable to load cashback data');
+      }
+    } finally {
+      if (mounted.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [cashbackData]);
 
-  // Chest is considered opened if:
-  // 1. User has opened it in this session (chestOpenedBefore from AsyncStorage), OR
-  // 2. The API already returned a first_ride reward (means they opened it before and it's still valid)
-  const chestAlreadyOpened = chestOpenedBefore || !!firstRideReward;
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await loadCashbackData({ force: true });
+  }, [loadCashbackData]);
+
+  const firstRideReward: CashbackReward | null = cashbackData?.firstRideReward ?? null;
+  const firstRideClaimed = Boolean(cashbackData?.firstRideClaimed);
+  const firstRideUsed = Boolean(cashbackData?.firstRideUsed);
+  const firstRideAvailable = firstRideReward?.status === 'earned';
+  const bonusEarned = Boolean(cashbackData?.stats?.first_ride_bonus_earned) || firstRideClaimed;
 
   const handleOpenChest = async () => {
+    if (claiming) return;
     try {
-      if (!firstRideReward && cashbackData?.stats?.first_ride_bonus_earned) {
-        await apiService.post('/user/cashback', { action: 'generate_first_ride_reward' });
-        await loadCashbackData();
-      }
+      setClaiming(true);
+      // Idempotent on the server: returns the existing reward instead of a new one.
+      const result = await claimFirstRideReward();
+      setJustClaimed(!result.alreadyClaimed);
+      await loadCashbackData({ force: true });
       setTreasureModalVisible(true);
     } catch (error: any) {
       console.error('Failed to generate reward:', error);
-      Alert.alert('Error', error.response?.data?.error || 'Failed to generate reward');
+      Alert.alert(
+        'Reward unavailable',
+        error?.response?.data?.error || error?.message || 'Failed to generate reward'
+      );
+    } finally {
+      if (mounted.current) setClaiming(false);
     }
   };
 
   const handleCloseModal = useCallback(async () => {
     setTreasureModalVisible(false);
-    // Persist that the chest has been opened
-    try {
-      await AsyncStorage.setItem(CHEST_OPENED_KEY, 'true');
-      setChestOpenedBefore(true);
-    } catch (_) {}
-    await loadCashbackData();
-  }, []);
+    setJustClaimed(false);
+    await loadCashbackData({ force: true });
+  }, [loadCashbackData]);
 
-  const formatMoney = (value: number) => `₦${value.toLocaleString()}`;
+  const history: CashbackHistoryEntry[] = cashbackData?.history ?? [];
+  const pendingPenalty = Number(cashbackData?.pendingCancellationPenalty ?? 0);
+
+  const chestSubtitle = firstRideUsed
+    ? 'Your first ride reward has been used'
+    : firstRideAvailable
+      ? 'Your reward has been revealed!'
+      : firstRideClaimed
+        ? 'Your reward has expired'
+        : bonusEarned
+          ? 'Open to reveal your reward!'
+          : 'Complete your first ride to unlock';
+
+  const chestDescription = firstRideUsed
+    ? 'You already claimed and used your first ride bonus. Complete more rides to earn cashback on future bookings.'
+    : firstRideAvailable
+      ? `You have a ${firstRideReward?.discount_percentage ?? ''}% discount ready to use on your next booking!`
+      : firstRideClaimed
+        ? 'Your first ride reward has expired. Keep riding to earn new cashback rewards.'
+        : bonusEarned
+          ? 'You have a treasure waiting! Tap the chest below to reveal your discount (1-5% off)!'
+          : 'Complete your first ride to unlock your treasure chest with a random discount (1-5% off)!';
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
@@ -214,14 +279,30 @@ export default function RiderCashback() {
         >
           Cashback Rewards
         </Text>
+        <TouchableOpacity
+          onPress={onRefresh}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          disabled={refreshing}
+        >
+          {refreshing ? (
+            <ActivityIndicator size="small" color="#FF8A00" />
+          ) : (
+            <MaterialCommunityIcons name="refresh" size={22} color={theme.colors.textSecondary} />
+          )}
+        </TouchableOpacity>
       </View>
 
-      {loading ? (
+      {loading && !cashbackData ? (
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
           <ActivityIndicator size="large" color="#FF8A00" />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={{ padding: 16 }}>
+        <ScrollView
+          contentContainerStyle={{ padding: 16 }}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FF8A00" />
+          }
+        >
           {/* Stats Cards */}
           <View style={styles.statsContainer}>
             <View
@@ -268,6 +349,28 @@ export default function RiderCashback() {
             </View>
           </View>
 
+          {/* Pending cancellation fine */}
+          {pendingPenalty > 0 && (
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: '#FEF2F2', borderColor: '#FECACA', marginBottom: 16 },
+              ]}
+            >
+              <View style={styles.cardHeader}>
+                <MaterialCommunityIcons name="alert-circle" size={22} color="#B91C1C" />
+                <View style={styles.cardHeaderContent}>
+                  <Text style={[styles.cardTitle, { color: '#B91C1C' }]}>
+                    Cancellation fee pending
+                  </Text>
+                  <Text style={[styles.cardSubtitle, { color: '#B91C1C' }]}>
+                    {formatMoney(pendingPenalty)} will be added to your next ride fare.
+                  </Text>
+                </View>
+              </View>
+            </View>
+          )}
+
           {/* Treasure Chest */}
           <View
             style={[
@@ -282,39 +385,61 @@ export default function RiderCashback() {
                   Your Treasure
                 </Text>
                 <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>
-                  {chestAlreadyOpened ? 'Your reward has been revealed!' : 'Open to reveal your reward!'}
+                  {chestSubtitle}
                 </Text>
               </View>
             </View>
 
             <Text style={[styles.cardDescription, { color: theme.colors.textSecondary }]}>
-              {cashbackData?.stats?.first_ride_bonus_earned
-                ? chestAlreadyOpened
-                  ? `You have a ${firstRideReward?.discount_percentage ?? ''}% discount ready to use on your next booking!`
-                  : 'You have a treasure waiting! Tap the chest below to reveal your discount (1-5% off)!'
-                : 'Complete your first ride to unlock your treasure chest with a random discount (1-5% off)!'}
+              {chestDescription}
             </Text>
 
-            {/* Show "Open Chest" only if bonus earned but not yet opened */}
-            {cashbackData?.stats?.first_ride_bonus_earned && !chestAlreadyOpened && (
-              <TouchableOpacity style={styles.chestButton} onPress={handleOpenChest}>
-                <MaterialCommunityIcons name="treasure-chest" size={32} color="#FF8A00" />
-                <Text style={styles.chestButtonText}>Open Chest</Text>
+            {/* Open the chest only when the bonus is earned and never claimed */}
+            {bonusEarned && !firstRideClaimed && (
+              <TouchableOpacity
+                style={styles.chestButton}
+                onPress={handleOpenChest}
+                disabled={claiming}
+              >
+                {claiming ? (
+                  <ActivityIndicator size="small" color="#1f2937" />
+                ) : (
+                  <MaterialCommunityIcons name="treasure-chest" size={32} color="#FF8A00" />
+                )}
+                <Text style={styles.chestButtonText}>
+                  {claiming ? 'Opening…' : 'Open Chest'}
+                </Text>
               </TouchableOpacity>
             )}
 
-            {/* Show "View Reward" if already opened */}
-            {chestAlreadyOpened && firstRideReward && (
+            {/* Already claimed — show the reward and its status */}
+            {firstRideClaimed && firstRideReward && (
               <View>
-                <View style={styles.chestOpenedBadge}>
-                  <MaterialCommunityIcons name="check-circle" size={20} color="#10B981" />
+                <View
+                  style={[
+                    styles.chestOpenedBadge,
+                    { backgroundColor: firstRideAvailable ? '#10B981' : '#6B7280' },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={firstRideAvailable ? 'check-circle' : firstRideUsed ? 'check' : 'clock-alert-outline'}
+                    size={20}
+                    color="#10B981"
+                  />
                   <Text style={styles.chestOpenedText}>
-                    Reward Revealed: {firstRideReward.discount_percentage}% off
+                    {firstRideAvailable
+                      ? `Reward Revealed: ${firstRideReward.discount_percentage}% off`
+                      : firstRideUsed
+                        ? `Reward used on ${formatDate(firstRideReward.used_at)}`
+                        : 'Reward expired'}
                   </Text>
                 </View>
                 <TouchableOpacity
                   style={[styles.chestButton, { backgroundColor: '#FF8A0020', marginTop: 8 }]}
-                  onPress={() => setTreasureModalVisible(true)}
+                  onPress={() => {
+                    setJustClaimed(false);
+                    setTreasureModalVisible(true);
+                  }}
                 >
                   <MaterialCommunityIcons name="eye" size={20} color="#FF8A00" />
                   <Text style={[styles.chestButtonText, { color: '#FF8A00' }]}>View Reward</Text>
@@ -333,12 +458,12 @@ export default function RiderCashback() {
             <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
               Available Rewards
             </Text>
-            {!cashbackData || cashbackData?.availableRewards?.length === 0 ? (
+            {!cashbackData || cashbackData.availableRewards.length === 0 ? (
               <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
                 No available rewards. Complete rides to earn cashback!
               </Text>
             ) : (
-              cashbackData.availableRewards.map((reward: any) => (
+              cashbackData.availableRewards.map((reward) => (
                 <View
                   key={reward.id}
                   style={[styles.rewardItem, { borderColor: theme.colors.border }]}
@@ -348,18 +473,15 @@ export default function RiderCashback() {
                   </View>
                   <View style={styles.rewardContent}>
                     <Text style={[styles.rewardTitle, { color: theme.colors.textPrimary }]}>
-                      {reward.cashback_programs?.name || 'Cashback Reward'}
+                      {getProgramName(reward)}
                     </Text>
                     <Text style={[styles.rewardDiscount, { color: theme.colors.textSecondary }]}>
                       {reward.discount_percentage}% off
-                      {reward.discount_amount > 0 &&
-                        ` (max ${formatMoney(reward.discount_amount)})`}
+                      {Number(reward.discount_amount) > 0 &&
+                        ` (max ${formatMoney(Number(reward.discount_amount))})`}
                     </Text>
                     <Text style={[styles.rewardExpiry, { color: theme.colors.textSecondary }]}>
-                      Expires:{' '}
-                      {reward.expires_at
-                        ? new Date(reward.expires_at).toLocaleDateString()
-                        : 'Never'}
+                      Expires: {reward.expires_at ? formatDate(reward.expires_at) : 'Never'}
                     </Text>
                   </View>
                 </View>
@@ -367,44 +489,76 @@ export default function RiderCashback() {
             )}
           </View>
 
-          {/* Used Rewards history */}
-          {cashbackData?.usedRewards?.length > 0 && (
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
-                Used Rewards
+          {/* Full reward history — every reward, every status */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
+            ]}
+          >
+            <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
+              Reward History
+            </Text>
+            {history.length === 0 ? (
+              <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
+                No rewards yet. Your earned, used and expired rewards will appear here.
               </Text>
-              {cashbackData.usedRewards.map((reward: any) => (
-                <View
-                  key={reward.id}
-                  style={[
-                    styles.rewardItem,
-                    { borderColor: theme.colors.border, opacity: 0.6 },
-                  ]}
-                >
-                  <View style={[styles.rewardIcon, { backgroundColor: '#F3F4F6' }]}>
-                    <MaterialCommunityIcons name="check" size={20} color="#6B7280" />
+            ) : (
+              history.map((entry) => {
+                const statusStyle = STATUS_STYLES[entry.status] ?? STATUS_STYLES.earned;
+                return (
+                  <View
+                    key={entry.id}
+                    style={[
+                      styles.rewardItem,
+                      {
+                        borderColor: theme.colors.border,
+                        opacity: entry.status === 'earned' ? 1 : 0.75,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.rewardIcon, { backgroundColor: statusStyle.bg }]}>
+                      <MaterialCommunityIcons
+                        name={statusStyle.icon}
+                        size={20}
+                        color={statusStyle.text}
+                      />
+                    </View>
+                    <View style={styles.rewardContent}>
+                      <View style={styles.historyTitleRow}>
+                        <Text
+                          style={[styles.rewardTitle, { color: theme.colors.textPrimary, flex: 1 }]}
+                          numberOfLines={1}
+                        >
+                          {entry.programName}
+                        </Text>
+                        <View style={[styles.statusPill, { backgroundColor: statusStyle.bg }]}>
+                          <Text style={[styles.statusPillText, { color: statusStyle.text }]}>
+                            {statusStyle.label}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={[styles.rewardDiscount, { color: theme.colors.textSecondary }]}>
+                        {entry.discountPercentage}% off
+                        {entry.status === 'used' && entry.savedAmount
+                          ? ` · Saved ${formatMoney(entry.savedAmount)}`
+                          : ''}
+                      </Text>
+                      <Text style={[styles.rewardExpiry, { color: theme.colors.textSecondary }]}>
+                        {entry.status === 'used'
+                          ? `Used on ${formatDate(entry.usedAt)}`
+                          : entry.status === 'expired'
+                            ? `Expired ${formatDate(entry.expiresAt)}`
+                            : `Earned ${formatDate(entry.earnedAt)}${
+                                entry.expiresAt ? ` · Expires ${formatDate(entry.expiresAt)}` : ''
+                              }`}
+                      </Text>
+                    </View>
                   </View>
-                  <View style={styles.rewardContent}>
-                    <Text style={[styles.rewardTitle, { color: theme.colors.textPrimary }]}>
-                      {reward.cashback_programs?.name || 'Used Reward'}
-                    </Text>
-                    <Text style={[styles.rewardDiscount, { color: theme.colors.textSecondary }]}>
-                      {reward.discount_percentage}% off · Saved{' '}
-                      {formatMoney(reward.discount_amount || 0)}
-                    </Text>
-                    <Text style={[styles.rewardExpiry, { color: theme.colors.textSecondary }]}>
-                      Used on: {reward.used_at ? new Date(reward.used_at).toLocaleDateString() : 'N/A'}
-                    </Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-          )}
+                );
+              })
+            )}
+          </View>
         </ScrollView>
       )}
 
@@ -412,7 +566,8 @@ export default function RiderCashback() {
         visible={treasureModalVisible}
         onClose={handleCloseModal}
         discountPercentage={firstRideReward?.discount_percentage ?? null}
-        alreadyRevealed={chestAlreadyOpened}
+        alreadyRevealed={firstRideClaimed}
+        justClaimed={justClaimed}
       />
     </SafeAreaView>
   );
@@ -527,6 +682,21 @@ const styles = StyleSheet.create({
   rewardContent: {
     flex: 1,
     marginLeft: 12,
+  },
+  historyTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  statusPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
   },
   rewardTitle: {
     fontSize: 14,

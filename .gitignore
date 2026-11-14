@@ -83,3 +83,6 @@ charterkkeasely.code-workspace
 # Polyfills
 assert-polyfill.js
 buffer-polyfill.js
+
+# Supabase CLI local state
+supabase/.temp/

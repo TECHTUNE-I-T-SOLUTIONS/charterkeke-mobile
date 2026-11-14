@@ -134,13 +134,18 @@ class APIService {
     return Promise.reject(apiError);
   };
 
+  /**
+   * `config.silent` suppresses the console noise for optional/background calls
+   * (status polls, prefetches) whose failure the caller already handles.
+   */
   async get<T>(url: string, config?: any): Promise<T> {
+    const silent = config?.silent === true;
     try {
-      console.log(`[API] GET ${this.api.defaults.baseURL}${url}`);
+      if (!silent) console.log(`[API] GET ${this.api.defaults.baseURL}${url}`);
       const response = await this.api.get<T>(url, config);
       return response.data;
     } catch (error: any) {
-      this.logRequestFailure('GET', url, error);
+      if (!silent) this.logRequestFailure('GET', url, error);
       throw error;
     }
   }

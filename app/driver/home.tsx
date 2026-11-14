@@ -17,6 +17,7 @@ import {
   BackHandler,
   Platform,
   Linking,
+  Alert,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -42,6 +43,12 @@ import { formatCurrency } from '@/utils/formatting';
 import { BRAND, COLORS } from '@/utils/colors';
 import { useAutoUpdateCheck } from '@/hooks/useAutoUpdateCheck';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  fetchOpenHandovers,
+  acceptHandover,
+  formatHandoverCountdown,
+  type HandoverRequest,
+} from '@/services/rideHandoverService';
 
 const { width } = Dimensions.get('window');
 
@@ -187,6 +194,10 @@ export default function DriverHomeScreen() {
   const [remittanceModalVisible, setRemittanceModalVisible] = useState(false);
   const [remittanceModalAmount, setRemittanceModalAmount] = useState(0);
   const [activeRideModalVisible, setActiveRideModalVisible] = useState(false);
+  const [handovers, setHandovers] = useState<HandoverRequest[]>([]);
+  const [handoverModalVisible, setHandoverModalVisible] = useState(false);
+  const [handoverAccepting, setHandoverAccepting] = useState<string | null>(null);
+  const [handoverDismissedIds, setHandoverDismissedIds] = useState<string[]>([]);
   const [driverId, setDriverId] = useState<string | null>(null);
   const [driverStats, setDriverStats] = useState({ completedTrips: 0, averageRating: 0 });
   const [locationPermissionVisible, setLocationPermissionVisible] = useState(false);
@@ -287,6 +298,56 @@ export default function DriverHomeScreen() {
   useEffect(() => {
     const timer = setInterval(() => setCountdownNow(Date.now()), 1000);
     return () => clearInterval(timer);
+  }, []);
+
+  // Ride handovers: another driver asked for this ride to be taken over. The
+  // first driver to accept gets it, so this polls while the driver is online.
+  useEffect(() => {
+    if (!isOnline || !isAuthenticated) {
+      setHandovers([]);
+      setHandoverModalVisible(false);
+      return;
+    }
+
+    let active = true;
+    const load = async () => {
+      const requests = await fetchOpenHandovers();
+      if (!active) return;
+      const visible = requests.filter((request) => !handoverDismissedIds.includes(request.id));
+      setHandovers(visible);
+      setHandoverModalVisible(visible.length > 0);
+    };
+
+    load();
+    const timer = setInterval(load, 20000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [isOnline, isAuthenticated, handoverDismissedIds]);
+
+  const handleAcceptHandover = useCallback(
+    async (request: HandoverRequest) => {
+      setHandoverAccepting(request.id);
+      try {
+        const result = await acceptHandover(request.id);
+        if (!result.success) {
+          Alert.alert('Ride not available', result.message);
+          setHandoverDismissedIds((prev) => [...prev, request.id]);
+          return;
+        }
+        setHandoverModalVisible(false);
+        setHandovers([]);
+        router.push(`/driver/active-ride?rideId=${result.rideId || request.rideId}` as any);
+      } finally {
+        setHandoverAccepting(null);
+      }
+    },
+    [router]
+  );
+
+  const dismissHandover = useCallback((requestId: string) => {
+    setHandoverDismissedIds((prev) => (prev.includes(requestId) ? prev : [...prev, requestId]));
   }, []);
 
   useEffect(() => {
@@ -1071,6 +1132,137 @@ export default function DriverHomeScreen() {
       </Modal>
 
       <SupportFloatingWidget route="/driver/help-and-support" tourId="driver-support" />
+
+      {/* Ride handovers broadcast by other drivers */}
+      <Modal
+        visible={handoverModalVisible && handovers.length > 0}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setHandoverModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+              <MaterialCommunityIcons name="swap-horizontal" size={22} color={BRAND.primary} />
+              <Text
+                style={{
+                  fontSize: 17,
+                  fontWeight: '700',
+                  color: theme.colors.text,
+                  marginLeft: 8,
+                }}
+              >
+                Ride available
+              </Text>
+            </View>
+            <Text style={{ fontSize: 13, color: theme.colors.textSecondary, marginBottom: 16 }}>
+              Another driver has handed this ride over. The first driver to accept takes it.
+            </Text>
+
+            <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+              {handovers.map((request) => (
+                <View
+                  key={request.id}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: theme.colors.border,
+                    borderRadius: 12,
+                    padding: 14,
+                    marginBottom: 12,
+                  }}
+                >
+                  <Text style={{ fontSize: 15, fontWeight: '600', color: theme.colors.text }}>
+                    {request.ride.pickupZone || 'Pickup'} → {request.ride.destinationZone || 'Destination'}
+                  </Text>
+                  {request.ride.pickupAddress ? (
+                    <Text
+                      style={{ fontSize: 12, color: theme.colors.textSecondary, marginTop: 4 }}
+                      numberOfLines={1}
+                    >
+                      From: {request.ride.pickupAddress}
+                    </Text>
+                  ) : null}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginTop: 10,
+                    }}
+                  >
+                    <Text style={{ fontSize: 15, fontWeight: '700', color: BRAND.primary }}>
+                      {formatCurrency(request.ride.fareAmount || 0)}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: theme.colors.textSecondary }}>
+                      Expires in {formatHandoverCountdown(request.secondsRemaining)}
+                    </Text>
+                  </View>
+                  {request.reason ? (
+                    <Text
+                      style={{ fontSize: 12, color: theme.colors.textSecondary, marginTop: 8 }}
+                      numberOfLines={2}
+                    >
+                      {request.reason}
+                    </Text>
+                  ) : null}
+
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                    <TouchableOpacity
+                      onPress={() => dismissHandover(request.id)}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 11,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: theme.colors.border,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 14, fontWeight: '600', color: theme.colors.text }}>
+                        Not now
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleAcceptHandover(request)}
+                      disabled={handoverAccepting !== null}
+                      style={{
+                        flex: 1,
+                        paddingVertical: 11,
+                        borderRadius: 10,
+                        backgroundColor: BRAND.primary,
+                        alignItems: 'center',
+                        opacity: handoverAccepting !== null ? 0.6 : 1,
+                      }}
+                    >
+                      {handoverAccepting === request.id ? (
+                        <ActivityIndicator size="small" color="#fff" />
+                      ) : (
+                        <Text style={{ fontSize: 14, fontWeight: '700', color: '#fff' }}>
+                          Take Ride
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+
+            <TouchableOpacity
+              onPress={() => setHandoverModalVisible(false)}
+              style={{ paddingVertical: 12, alignItems: 'center' }}
+            >
+              <Text style={{ fontSize: 14, fontWeight: '600', color: theme.colors.textSecondary }}>
+                Close
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={remittanceModalVisible}
