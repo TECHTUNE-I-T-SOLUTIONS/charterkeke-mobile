@@ -1,10 +1,14 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Stack, useRouter, usePathname } from 'expo-router';
 import { View } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import RiderBottomNavigation from '@/components/RiderBottomNavigation';
 import { COLORS } from '@utils/colors';
+import {
+  isRiderBottomNavHidden,
+  subscribeRiderBottomNavHidden,
+} from '@/services/uiChrome';
 
 export default function RiderLayout() {
   const router = useRouter();
@@ -47,6 +51,11 @@ export default function RiderLayout() {
     '/rider/chat',
   ].some((route) => pathname.startsWith(route));
 
+  // A screen can also ask for it to be hidden while it shows something
+  // full-bleed (the booking map picker), and restores it on unmount.
+  const [chromeHidden, setChromeHidden] = useState(isRiderBottomNavHidden());
+  useEffect(() => subscribeRiderBottomNavHidden(setChromeHidden), []);
+
   return (
     <>
       <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -77,7 +86,7 @@ export default function RiderLayout() {
         </Stack>
 
         {/* Bottom Navigation — hidden on screens where it covers keyboard/input */}
-        {!hideBottomNav && <RiderBottomNavigation />}
+        {!hideBottomNav && !chromeHidden && <RiderBottomNavigation />}
       </View>
     </>
   );

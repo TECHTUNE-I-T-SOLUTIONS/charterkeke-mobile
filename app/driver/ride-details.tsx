@@ -52,7 +52,7 @@ export default function RideDetailsScreen() {
   const { rideId, rideData } = useLocalSearchParams();
   const { theme, mode } = useTheme();
   const { showError, showSuccess } = useAlert();
-  const { currentLocation, watchLocation } = useLocation();
+  const { currentLocation, watchLocation, getCurrentLocation } = useLocation();
   const insets = useSafeAreaInsets();
   const isLight = mode === 'light';
   const [ride, setRide] = useState<any>(null);
@@ -66,12 +66,19 @@ export default function RideDetailsScreen() {
   const [showFullMap, setShowFullMap] = useState(false);
   const [liveDriverLocation, setLiveDriverLocation] = useState<[number, number] | null>(null);
   const [liveRiderLocation, setLiveRiderLocation] = useState<[number, number] | null>(null);
+  // When the rider's position last arrived. Used so a stale fix can never block
+  // a driver who is genuinely at the dropoff.
+  const [liveRiderLocationAt, setLiveRiderLocationAt] = useState<number | null>(null);
   const [lastMapTap, setLastMapTap] = useState(0);
   const [hasNotifiedArrival, setHasNotifiedArrival] = useState(false);
   const [receiptModalMode, setReceiptModalMode] = useState<'share' | 'download' | null>(null);
   const [showCompletionModal, setShowCompletionModal] = useState(false);
   const [verifyingLocation, setVerifyingLocation] = useState(false);
   const [locationVerified, setLocationVerified] = useState(false);
+  // Shown inline inside the completion modal. iOS cannot present a second
+  // <Modal> on top of one that is already open, so the proximity alert modal
+  // silently never appeared there — the button looked dead.
+  const [verifyError, setVerifyError] = useState<string | null>(null);
   const [handoverVisible, setHandoverVisible] = useState(false);
   const [handoverReason, setHandoverReason] = useState('');
   const [handoverLoading, setHandoverLoading] = useState(false);
@@ -255,6 +262,8 @@ export default function RideDetailsScreen() {
 
         if (payload.role === 'rider') {
           setLiveRiderLocation(coordinate);
+          const reportedAt = Number(payload.timestamp);
+          setLiveRiderLocationAt(Number.isFinite(reportedAt) && reportedAt > 0 ? reportedAt : Date.now());
         }
         if (payload.role === 'driver') {
           setLiveDriverLocation(coordinate);
@@ -449,6 +458,165 @@ export default function RideDetailsScreen() {
       showError(err?.message || 'Could not request a handover');
     } finally {
       setHandoverLoading(false);
+    }
+  };
+
+  /**
+   * The rider's position, with an honest answer about how old it is.
+   *
+   * The realtime subscription is the primary source, but it can go quiet (a
+   * network blip, the rider's app backgrounded). Before trusting a distance we
+   * re-read the ride from the server in case the subscription dropped, and if
+   * neither source is recent we say so — the caller then skips the proximity
+   * gate instead of blocking the driver on a stale coordinate.
+   */
+  const resolveRiderPosition = async (): Promise<{
+    coordinate: [number, number] | null;
+    isFresh: boolean;
+  }> => {
+    const RIDER_LOCATION_FRESH_MS = 90 * 1000;
+
+    // 1. Live position from the realtime subscription.
+    if (liveRiderLocation && liveRiderLocationAt) {
+      const age = Date.now() - liveRiderLocationAt;
+      if (age <= RIDER_LOCATION_FRESH_MS) {
+        return { coordinate: liveRiderLocation, isFresh: true };
+      }
+    }
+
+    // 2. Re-check from the server — the subscription may have dropped while the
+    //    rider kept reporting.
+    try {
+      const targetRideId = String(activeRideId || '');
+      if (targetRideId) {
+        const freshRide = await apiService.getRide(targetRideId);
+        const coordinate = extractCoordinate(
+          freshRide,
+          ['rider_current_latitude', 'riderLatitude', 'rider_latitude'],
+          ['rider_current_longitude', 'riderLongitude', 'rider_longitude']
+        );
+        if (coordinate) {
+          const updatedAt = freshRide?.rider_location_updated_at || freshRide?.updated_at;
+          const updatedMs = updatedAt ? new Date(updatedAt).getTime() : NaN;
+          const isFresh = Number.isFinite(updatedMs) && Date.now() - updatedMs <= RIDER_LOCATION_FRESH_MS;
+          if (isFresh) {
+            setLiveRiderLocation(coordinate);
+            setLiveRiderLocationAt(updatedMs);
+          }
+          return { coordinate, isFresh };
+        }
+      }
+    } catch (error) {
+      console.warn('[RIDE-DETAILS] Rider position re-check failed:', error);
+    }
+
+    // 3. Nothing recent — hand back whatever we have, flagged as stale.
+    const fallback = liveRiderLocation || riderCoordinate || null;
+    return { coordinate: fallback, isFresh: false };
+  };
+
+  /**
+   * Verify the driver is at the dropoff.
+   *
+   * iOS is the reason this is a function and not an inline handler: on iPhone
+   * `currentLocation` is frequently still null when the modal opens (the
+   * watcher has not delivered a fix yet, or permission was granted after the
+   * screen mounted). The old inline check bailed out immediately and the
+   * button looked dead. So: ask the device for a fresh fix first, and only
+   * then fall back to whatever the watcher last saw.
+   */
+  const handleVerifyLocation = async () => {
+    if (verifyingLocation || locationVerified) return;
+    setVerifyingLocation(true);
+    setVerifyError(null);
+
+    try {
+      // 1. Fresh fix from the device, with a timeout so the button never hangs.
+      let driverLat = currentLocation?.latitude ?? driverCoordinate?.[1];
+      let driverLng = currentLocation?.longitude ?? driverCoordinate?.[0];
+
+      try {
+        // getCurrentLocation samples GPS for up to 8s, then falls back to a
+        // single high-accuracy fetch — so this guard has to sit well above
+        // that or it would abandon a fix that was about to succeed.
+        const fresh = await Promise.race([
+          getCurrentLocation(),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 20000)),
+        ]);
+        if (fresh?.latitude && fresh?.longitude) {
+          driverLat = fresh.latitude;
+          driverLng = fresh.longitude;
+        }
+      } catch (locationError) {
+        console.warn('[RIDE-DETAILS] Fresh location fix failed, using last known:', locationError);
+      }
+
+      const dropoffLat = dropoffCoordinate?.[1];
+      const dropoffLng = dropoffCoordinate?.[0];
+
+      // 2. Still nothing? Tell the driver what to do instead of silently failing.
+      if (!driverLat || !driverLng) {
+        setVerifyError(
+          'We could not read your GPS position. Check that location access is allowed for Charter Keke in Settings, then try again.'
+        );
+        return;
+      }
+
+      if (dropoffLat == null || dropoffLng == null) {
+        setVerifyError(
+          'The destination coordinates for this ride are missing, so arrival cannot be verified. Contact support.'
+        );
+        return;
+      }
+
+      const distToDropoffKm = calculateDistance(driverLat, driverLng, dropoffLat, dropoffLng);
+
+      // 3. Rider proximity — only trusted when the rider's position is recent.
+      // A stale fix must never block a driver who is genuinely at the dropoff.
+      const riderPosition = await resolveRiderPosition();
+      let distToRiderKm: number | null = null;
+      if (riderPosition.coordinate) {
+        distToRiderKm = calculateDistance(
+          driverLat,
+          driverLng,
+          riderPosition.coordinate[1],
+          riderPosition.coordinate[0]
+        );
+      }
+
+      // Margin of error threshold for urban tricycle GPS (500m to account for multipath & dropoff zone boundaries)
+      const DROPOFF_THRESHOLD_KM = 0.5;
+      const RIDER_PROXIMITY_THRESHOLD_KM = 0.6;
+
+      if (distToDropoffKm > DROPOFF_THRESHOLD_KM) {
+        setVerifyError(
+          `You are ${distToDropoffKm.toFixed(2)} km from the destination. Get within ${
+            DROPOFF_THRESHOLD_KM * 1000
+          } m of the dropoff point and verify again.`
+        );
+        return;
+      }
+
+      // Only block on the rider check when their position is actually fresh;
+      // otherwise it is a guess and the dropoff distance stands alone.
+      if (
+        riderPosition.isFresh &&
+        distToRiderKm !== null &&
+        distToRiderKm > RIDER_PROXIMITY_THRESHOLD_KM
+      ) {
+        setVerifyError(
+          `You are ${distToRiderKm.toFixed(2)} km away from the rider. Confirm with them before completing the trip.`
+        );
+        return;
+      }
+
+      setLocationVerified(true);
+    } catch (error: any) {
+      console.error('[RIDE-DETAILS] Location verification failed:', error);
+      setVerifyError('Could not verify your location. Please try again.');
+    } finally {
+      // Always clear the spinner — the old code left it stuck on the early returns.
+      setVerifyingLocation(false);
     }
   };
 
@@ -707,7 +875,16 @@ export default function RideDetailsScreen() {
         </SafeAreaView>
       </View>
 
-      <ScrollView style={styles.contentContainer} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.contentContainer}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          // Android devices with the 3-button navigation bar enabled lose the
+          // last ~48dp to the system bar; without this the "Complete Ride"
+          // button sits under it and cannot be tapped.
+          paddingBottom: Math.max(insets.bottom, 0) + scale(120),
+        }}
+      >
         <View style={styles.receiptActions}>
           <TouchableOpacity onPress={() => openReceiptModal('share')} style={[styles.receiptBtn, { backgroundColor: BRAND.primary }]}>
             <MaterialCommunityIcons name="share-variant" size={18} color="#000" />
@@ -1075,14 +1252,26 @@ export default function RideDetailsScreen() {
         onRequestClose={() => setShowCompletionModal(false)}
       >
         <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.7)' }]}>
-          <View style={[styles.modalContent, { backgroundColor: theme.colors.surface }]}>
+          <View
+            style={[
+              styles.modalContent,
+              {
+                backgroundColor: theme.colors.surface,
+                paddingBottom: Math.max(insets.bottom, 0) + 32,
+              },
+            ]}
+          >
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: theme.colors.textPrimary }]}>Complete Trip Verification</Text>
               <TouchableOpacity onPress={() => setShowCompletionModal(false)}>
                 <MaterialCommunityIcons name="close" size={24} color={theme.colors.textPrimary} />
               </TouchableOpacity>
             </View>
-            <View style={styles.modalBody}>
+            <ScrollView
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={styles.modalBody}
+              showsVerticalScrollIndicator={false}
+            >
               <Text style={[styles.modalText, { color: theme.colors.textSecondary, marginBottom: 16 }]}>
                 Please confirm that you have arrived at the destination before completing the trip.
               </Text>
@@ -1100,70 +1289,23 @@ export default function RideDetailsScreen() {
                 {verifyingLocation && <ActivityIndicator size="small" color={BRAND.primary} />}
               </View>
 
+              {verifyError && !locationVerified && (
+                <View
+                  style={{
+                    backgroundColor: 'rgba(239, 68, 68, 0.10)',
+                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                    borderWidth: 1,
+                    borderRadius: 12,
+                    padding: 12,
+                  }}
+                >
+                  <Text style={{ color: '#B91C1C', fontSize: 13, lineHeight: 18 }}>{verifyError}</Text>
+                </View>
+              )}
+
               <TouchableOpacity
                 style={[styles.verifyBtn, { backgroundColor: locationVerified ? '#10B981' : BRAND.primary }]}
-                onPress={async () => {
-                  setVerifyingLocation(true);
-
-                  // Refresh current location before verification
-                  const driverLat = currentLocation?.latitude ?? driverCoordinate?.[1];
-                  const driverLng = currentLocation?.longitude ?? driverCoordinate?.[0];
-                  const dropoffLat = dropoffCoordinate?.[1];
-                  const dropoffLng = dropoffCoordinate?.[0];
-
-                  console.log('[RIDE-DETAILS] Location verification:', {
-                    driverLat,
-                    driverLng,
-                    dropoffLat,
-                    dropoffLng,
-                    hasCurrentLocation: !!currentLocation,
-                    hasDriverCoordinate: !!driverCoordinate,
-                  });
-
-                  // 1. Check if driver has location available
-                  if (!driverLat || !driverLng) {
-                    setVerifyingLocation(false);
-                    setProximityAlert({ visible: true, distanceKm: 0, type: 'dropoff' });
-                    return;
-                  }
-
-                  // 2. Check distance between driver and dropoff destination
-                  const distToDropoffKm = calculateDistance(driverLat, driverLng, dropoffLat, dropoffLng);
-
-                  // 3. Check distance between driver and rider (if rider's live location is available)
-                  let distToRiderKm: number | null = null;
-                  if (riderCoordinate && riderCoordinate[0] && riderCoordinate[1]) {
-                    distToRiderKm = calculateDistance(driverLat, driverLng, riderCoordinate[1], riderCoordinate[0]);
-                  }
-
-                  // Margin of error threshold for urban tricycle GPS (500m to account for multipath & dropoff zone boundaries)
-                  const DROPOFF_THRESHOLD_KM = 0.5;
-                  const RIDER_PROXIMITY_THRESHOLD_KM = 0.6;
-
-                  console.log('[RIDE-DETAILS] Distance checks:', {
-                    distToDropoffKm,
-                    distToRiderKm,
-                    dropoffThreshold: DROPOFF_THRESHOLD_KM,
-                    riderThreshold: RIDER_PROXIMITY_THRESHOLD_KM,
-                  });
-
-                  if (distToDropoffKm > DROPOFF_THRESHOLD_KM) {
-                    setVerifyingLocation(false);
-                    setProximityAlert({ visible: true, distanceKm: distToDropoffKm, type: 'dropoff' });
-                    return;
-                  }
-
-                  // If rider's live location is known and they are more than 600m away from the driver, warn
-                  if (distToRiderKm !== null && distToRiderKm > RIDER_PROXIMITY_THRESHOLD_KM) {
-                    setVerifyingLocation(false);
-                    setProximityAlert({ visible: true, distanceKm: distToRiderKm, type: 'dropoff' });
-                    return;
-                  }
-
-                  setVerifyingLocation(false);
-                  setLocationVerified(true);
-                  console.log('[RIDE-DETAILS] Location verified successfully');
-                }}
+                onPress={handleVerifyLocation}
                 disabled={verifyingLocation || locationVerified}
               >
                 <Text style={[styles.verifyBtnText, { color: '#fff' }]}>
@@ -1197,7 +1339,7 @@ export default function RideDetailsScreen() {
                   Cancel
                 </Text>
               </TouchableOpacity>
-            </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1265,7 +1407,7 @@ const styles = StyleSheet.create({
   receiptBtnText: { color: '#000', fontWeight: '800', fontSize: 14 },
   hiddenReceipt: { position: 'absolute', left: -1200, top: 0, opacity: 1 },
   modalOverlay: { flex: 1, justifyContent: 'flex-end' },
-  modalContent: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32 },
+  modalContent: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32, maxHeight: '88%' },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
   modalTitle: { fontSize: 20, fontWeight: '700' },
   modalBody: { gap: 16 },

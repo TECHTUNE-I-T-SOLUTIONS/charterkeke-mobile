@@ -36,6 +36,7 @@ import { apiService } from '@/services/api';
 import { calculateRideFare, getBookingPricingConfig, roundDistanceKm } from '@/services/bookingService';
 import { createRideBooking } from '@/services/ridesService';
 import { getWeatherImpact } from '@/services/weatherService';
+import { setRiderBottomNavHidden, resetRiderBottomNav } from '@/services/uiChrome';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MapboxMap, MapboxMarker } from '@/components/MapboxMap';
 import bookingStyles, { mapDarkStyle } from './booking.styles';
@@ -913,6 +914,15 @@ export default function BookingScreen() {
     setShowPickupSuggestions(true);
     setShowDestinationSuggestions(false);
   };
+
+  // The map picker is full-bleed, so the rider bottom navigation must go away
+  // while it is open and come back the moment it closes (or the screen unmounts).
+  useEffect(() => {
+    setRiderBottomNavHidden(showInlineMapPicker);
+    return () => {
+      resetRiderBottomNav();
+    };
+  }, [showInlineMapPicker]);
 
   const handleOpenMapPicker = (type: 'pickup' | 'destination') => {
     setMapPickerType(type);

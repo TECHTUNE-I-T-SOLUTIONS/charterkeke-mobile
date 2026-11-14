@@ -1,17 +1,18 @@
 ﻿{
-    "key":  "ota-2026-11-05-v2",
-    "title":  "Enhanced Payment Flow, Better Session Management & Smarter Driver Status!",
-    "subtitle":  "Here\u0027s what\u0027s new in this update:",
+    "key":  "ota-2026-11-15-v1",
+    "title":  "Fairer Cancellations, Driver Ride Handover & iPhone Fixes!",
+    "subtitle":  "Here's what's new in this update:",
     "highlights":  [
-                       "In-app payment browser - pay your remittance without leaving the app",
-                       "2-year session persistence - stay logged in longer without re-entering credentials",
-                       "Driver status improvements - can\u0027t go online with active rides, loading indicator during status change",
-                       "Fixed booking price updates - amount refreshes correctly when you change pickup/destination",
-                       "Clean booking state - \u0027Book Ride\u0027 button resets after successful booking",
-                       "App crash fixes - better error handling for realtime subscriptions",
-                       "Fixed rider logout - no more 404 screen when logging out",
-                       "Enhanced cashback - rewards marked as used only after ride is verified",
-                       "Driver auto-online - automatically goes online after paying overdue remittance",
-                       "Improved driver location verification with better logging for debugging"
+                       "Clear cancellation windows - cancel free before your driver accepts, and free for 5 minutes after, with a live countdown on the ride screen",
+                       "Transparent cancellation fees - after the free window a 30% fee is recorded and added automatically to your next ride, and we tell you the exact amount before you confirm",
+                       "Reward history restored - your cashback rewards, used rewards and pending cancellation fees now all show on the cashback screen",
+                       "No more duplicate rewards - a reward can only ever be issued once, so claiming twice no longer creates a second one",
+                       "Drivers can hand over a ride - instead of cancelling on you, a driver can now pass the ride to another nearby driver, keeping your trip on track",
+                       "Faster driver handover - the first available driver to accept takes the ride, and you are notified when your driver changes",
+                       "Fixed iPhone location verification - completing a trip on iPhone now verifies your location properly instead of the button doing nothing",
+                       "Clearer location checks - if you are not close enough to the destination, the app now tells you exactly how far away you are",
+                       "More reliable arrival checks - the rider proximity check only applies when the rider's location is recent, so a stale signal can never block a driver who has genuinely arrived",
+                       "Fixed the Complete Ride button being hidden behind Android navigation buttons on some phones",
+                       "Selecting your pickup or dropoff on the map now hides the bottom navigation for a full-screen view"
                    ]
 }
