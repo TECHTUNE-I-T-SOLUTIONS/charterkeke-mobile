@@ -12,9 +12,12 @@ import {
   Image,
   Modal,
   TextInput,
+  Animated,
+  Alert,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { openFileLocation } from '@/utils/rideReceipt';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MapboxMap, MapboxMarker } from '@/components/MapboxMap';
@@ -34,7 +37,15 @@ import { RideReceiptExportModal } from '@/components/RideReceiptExportModal';
 import { RideReceiptTemplate } from '@/components/RideReceiptTemplate';
 import { captureRef } from 'react-native-view-shot';
 import { useDriverLocationTracking } from '@/hooks/useDriverLocationTracking';
-import { calculateDistance } from '@/utils/geofencing';
+import {
+  PROXIMITY_TOLERANCE_M,
+  coordinateFromRide,
+  evaluateProximity,
+  formatDistance,
+  isValidCoordinate,
+  usableFix,
+  type LatLng,
+} from '@/utils/proximity';
 import { ProximityAlertModal } from '@/components/ProximityAlertModal';
 import {
   handoverSecondsRemaining,
@@ -79,6 +90,9 @@ export default function RideDetailsScreen() {
   // <Modal> on top of one that is already open, so the proximity alert modal
   // silently never appeared there — the button looked dead.
   const [verifyError, setVerifyError] = useState<string | null>(null);
+// A soft, non-blocking note (e.g. the rider looks far away). Never stops the
+// driver from completing — a stale rider fix used to hard-block them.
+const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const [handoverVisible, setHandoverVisible] = useState(false);
   const [handoverReason, setHandoverReason] = useState('');
   const [handoverLoading, setHandoverLoading] = useState(false);
@@ -87,6 +101,17 @@ export default function RideDetailsScreen() {
   const receiptRef = useRef<View>(null);
   const etaPersistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPersistedEtaRef = useRef<number | null>(null);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  // Fade in animation on mount
+  useEffect(() => {
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 300,
+      useNativeDriver: true,
+    }).start();
+  }, []);
   const parseDescriptionCoordinate = (description?: string | null) => {
     if (!description) return null;
     const latMatch = description.match(/Lat:\s*([-\d.]+)/i);
@@ -97,12 +122,19 @@ export default function RideDetailsScreen() {
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
     return [longitude, latitude] as [number, number];
   };
+  // Keys are paired by index and every candidate is validated: `Number(null)`
+  // is 0, so the old version happily returned (0, 0) for a missing column and
+  // the driver was measured against the Gulf of Guinea.
   const extractCoordinate = (source: any, latKeys: string[], lngKeys: string[]) => {
     if (!source) return null;
-    const lat = latKeys.map((key) => Number(source[key])).find((value) => Number.isFinite(value));
-    const lng = lngKeys.map((key) => Number(source[key])).find((value) => Number.isFinite(value));
-    if (!Number.isFinite(lat as number) || !Number.isFinite(lng as number)) return null;
-    return [lng as number, lat as number] as [number, number];
+    for (let i = 0; i < latKeys.length; i += 1) {
+      const lat = source[latKeys[i]];
+      const lng = source[lngKeys[i]];
+      if (isValidCoordinate(lat, lng)) {
+        return [Number(lng), Number(lat)] as [number, number];
+      }
+    }
+    return null;
   };
   const safeRideStatus = String(ride?.status || '').trim().toUpperCase() || 'DETAILS';
 
@@ -331,11 +363,51 @@ export default function RideDetailsScreen() {
     }
   };
 
-  const pickupCoordinate =
-    extractCoordinate(ride, ['pickup_latitude', 'pickupLat', 'pickup_lat'], ['pickup_longitude', 'pickupLng', 'pickup_lon']) ||
-    parseDescriptionCoordinate(ride?.pickup_description) ||
+  // No hard-coded fallback: a made-up Lagos coordinate is worse than no
+  // coordinate, because it silently measures the driver against the wrong
+  // place. When this is null the gate is skipped and the driver is told why.
+  const pickupPoint = coordinateFromRide(ride, 'pickup');
+  const pickupCoordinate: [number, number] | null =
+    (pickupPoint ? [pickupPoint.longitude, pickupPoint.latitude] : null) ||
     routeCoordinates?.[0] ||
-    [3.3792, 6.5244];
+    null;
+
+  /**
+   * The driver's current position, preferring a fresh GPS fix over whatever the
+   * location context last cached.
+   *
+   * `currentLocation` comes from a balanced-accuracy watcher and can be minutes
+   * old — and when the app was last used by the rider on the same phone it can
+   * even be the rider's position. Trusting it as-is is what produced "you are
+   * 1.2 km away" for a driver physically parked on the dropoff.
+   */
+  const resolveDriverFix = async (
+    preferFresh = true
+  ): Promise<{ point: LatLng; accuracyM: number } | null> => {
+    const cached = usableFix(currentLocation);
+    const live = usableFix(
+      liveDriverLocation
+        ? { latitude: liveDriverLocation[1], longitude: liveDriverLocation[0] }
+        : null
+    );
+    const fallback = cached || live;
+
+    // Start-trip can use the watcher's recent fix and stay instant.
+    if (fallback && !preferFresh) return fallback;
+
+    try {
+      const fresh = await Promise.race([
+        getCurrentLocation(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
+      ]);
+      const fix = usableFix(fresh);
+      if (fix) return fix;
+    } catch (locationError) {
+      console.warn('[RIDE-DETAILS] Fresh GPS fix failed, using last known:', locationError);
+    }
+
+    return fallback;
+  };
 
   const handleNotifyArrival = async () => {
     if (updating) return;
@@ -345,17 +417,19 @@ export default function RideDetailsScreen() {
       return;
     }
 
-    // Location guard: Verify driver is within 450 meters of the pickup point
-    const driverLat = liveDriverLocation?.[1] ?? currentLocation?.latitude;
-    const driverLng = liveDriverLocation?.[0] ?? currentLocation?.longitude;
-    const pickupLat = pickupCoordinate?.[1];
-    const pickupLng = pickupCoordinate?.[0];
+    setUpdating(true);
+    setActionLabel('Checking location...');
 
-    if (driverLat != null && driverLng != null && pickupLat != null && pickupLng != null) {
-      const distToPickupKm = calculateDistance(driverLat, driverLng, pickupLat, pickupLng);
-      // 0.45 km = 450 meters tolerance for GPS drift & street parking
-      if (distToPickupKm > 0.45) {
-        setProximityAlert({ visible: true, distanceKm: distToPickupKm, type: 'pickup' });
+    // Location guard: the driver must be at the pickup point (500 m, GPS-aware).
+    // A missing fix no longer hard-blocks — that would strand drivers whose GPS
+    // goes briefly silent, which is common on iPhone inside a vehicle.
+    const fix = await resolveDriverFix();
+    if (fix && pickupPoint) {
+      const proximity = evaluateProximity({ from: fix.point, to: pickupPoint, accuracyM: fix.accuracyM });
+      if (!proximity.withinTolerance) {
+        setUpdating(false);
+        setActionLabel(null);
+        setProximityAlert({ visible: true, distanceKm: proximity.distanceM / 1000, type: 'pickup' });
         return;
       }
     }
@@ -375,11 +449,11 @@ export default function RideDetailsScreen() {
       setUpdating(false);
     }
   };
-  const dropoffCoordinate =
-    extractCoordinate(ride, ['dropoff_latitude', 'dropoffLat', 'dropoff_lat'], ['dropoff_longitude', 'dropoffLng', 'dropoff_lon']) ||
-    parseDescriptionCoordinate(ride?.destination_description) ||
+  const dropoffPoint = coordinateFromRide(ride, 'dropoff');
+  const dropoffCoordinate: [number, number] | null =
+    (dropoffPoint ? [dropoffPoint.longitude, dropoffPoint.latitude] : null) ||
     routeCoordinates?.[routeCoordinates.length - 1] ||
-    [3.4292, 6.5844];
+    null;
   const driverCoordinate =
     liveDriverLocation ||
     extractCoordinate(ride, ['driver_current_latitude', 'driverLatitude', 'driver_latitude'], ['driver_current_longitude', 'driverLongitude', 'driver_longitude']) ||
@@ -388,11 +462,15 @@ export default function RideDetailsScreen() {
     liveRiderLocation ||
     extractCoordinate(ride, ['rider_current_latitude', 'riderLatitude', 'rider_latitude'], ['rider_current_longitude', 'riderLongitude', 'rider_longitude']) ||
     null;
-  const routeFitCoordinates = [
-    ...(routeCoordinates || [pickupCoordinate, dropoffCoordinate]),
-    ...(riderCoordinate ? [riderCoordinate] : []),
-    ...(driverCoordinate ? [driverCoordinate] : []),
-  ];
+ const routeFitCoordinates: [number, number][] = [
+ ...(routeCoordinates?.length
+ ? routeCoordinates
+ : ([pickupCoordinate, dropoffCoordinate].filter(
+ (c): c is [number, number] => Array.isArray(c)
+ ) as [number, number][])),
+ ...(riderCoordinate ? [riderCoordinate] : []),
+ ...(driverCoordinate ? [driverCoordinate] : []),
+ ];
   const rideStatus = String(ride?.status || '').toLowerCase();
   const shouldShowEta = rideStatus === 'pending' || rideStatus === 'dispatched' || rideStatus === 'accepted';
   const shouldUseLiveRoute = rideStatus === 'accepted' || rideStatus === 'in_progress';
@@ -400,7 +478,7 @@ export default function RideDetailsScreen() {
   const storedEtaMin = Number(ride?.eta_minutes || ride?.duration_minutes || 0);
   const displayDistanceKm = shouldUseLiveRoute ? (routeDistanceKm || storedDistanceKm || 0) : (storedDistanceKm || routeDistanceKm || 0);
   const displayEtaMin = shouldUseLiveRoute ? (routeDurationMin || storedEtaMin || 0) : (storedEtaMin || routeDurationMin || 0);
-  const displayDurationMin = Number(ride?.duration_minutes || 0) || routeDurationMin;
+  const displayDurationMin = Number(ride?.duration_minutes || 0) || routeDurationMin || 0;
   const fareAmount = Number(ride?.fare_amount || ride?.fare || 0);
   const platformFee = Number(ride?.platform_fee ?? fareAmount * PLATFORM_FEE_PERCENTAGE);
   const driverEarnings = Number(ride?.driver_earnings ?? fareAmount - platformFee);
@@ -529,85 +607,60 @@ export default function RideDetailsScreen() {
     if (verifyingLocation || locationVerified) return;
     setVerifyingLocation(true);
     setVerifyError(null);
+    setVerifyNotice(null);
 
     try {
-      // 1. Fresh fix from the device, with a timeout so the button never hangs.
-      let driverLat = currentLocation?.latitude ?? driverCoordinate?.[1];
-      let driverLng = currentLocation?.longitude ?? driverCoordinate?.[0];
+      // 1. Fresh fix from the device, preferring a real GPS reading over the
+      // cached watcher value. `resolveDriverFix` rejects stale and wildly
+      // inaccurate fixes instead of measuring against them.
+      const fix = await resolveDriverFix();
 
-      try {
-        // getCurrentLocation samples GPS for up to 8s, then falls back to a
-        // single high-accuracy fetch — so this guard has to sit well above
-        // that or it would abandon a fix that was about to succeed.
-        const fresh = await Promise.race([
-          getCurrentLocation(),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 20000)),
-        ]);
-        if (fresh?.latitude && fresh?.longitude) {
-          driverLat = fresh.latitude;
-          driverLng = fresh.longitude;
-        }
-      } catch (locationError) {
-        console.warn('[RIDE-DETAILS] Fresh location fix failed, using last known:', locationError);
-      }
-
-      const dropoffLat = dropoffCoordinate?.[1];
-      const dropoffLng = dropoffCoordinate?.[0];
-
-      // 2. Still nothing? Tell the driver what to do instead of silently failing.
-      if (!driverLat || !driverLng) {
+      if (!fix) {
         setVerifyError(
           'We could not read your GPS position. Check that location access is allowed for Charter Keke in Settings, then try again.'
         );
         return;
       }
 
-      if (dropoffLat == null || dropoffLng == null) {
+      if (!dropoffPoint) {
         setVerifyError(
           'The destination coordinates for this ride are missing, so arrival cannot be verified. Contact support.'
         );
         return;
       }
 
-      const distToDropoffKm = calculateDistance(driverLat, driverLng, dropoffLat, dropoffLng);
+      // 2. Distance to the dropoff, with the device's own accuracy forgiven.
+      const proximity = evaluateProximity({
+        from: fix.point,
+        to: dropoffPoint,
+        accuracyM: fix.accuracyM,
+      });
 
-      // 3. Rider proximity — only trusted when the rider's position is recent.
-      // A stale fix must never block a driver who is genuinely at the dropoff.
+      if (!proximity.withinTolerance) {
+        setVerifyError(
+          `You are ${formatDistance(proximity.distanceM)} from the destination. Get within ${PROXIMITY_TOLERANCE_M} m of the dropoff point and verify again.`
+        );
+        return;
+      }
+
+      // 3. Rider distance is a hint, never a gate. Their last position can be
+      // stale, or still be the pickup point — blocking on it is what told a
+      // driver standing at the dropoff that they were 1.2 km away.
       const riderPosition = await resolveRiderPosition();
-      let distToRiderKm: number | null = null;
-      if (riderPosition.coordinate) {
-        distToRiderKm = calculateDistance(
-          driverLat,
-          driverLng,
-          riderPosition.coordinate[1],
-          riderPosition.coordinate[0]
-        );
-      }
-
-      // Margin of error threshold for urban tricycle GPS (500m to account for multipath & dropoff zone boundaries)
-      const DROPOFF_THRESHOLD_KM = 0.5;
-      const RIDER_PROXIMITY_THRESHOLD_KM = 0.6;
-
-      if (distToDropoffKm > DROPOFF_THRESHOLD_KM) {
-        setVerifyError(
-          `You are ${distToDropoffKm.toFixed(2)} km from the destination. Get within ${
-            DROPOFF_THRESHOLD_KM * 1000
-          } m of the dropoff point and verify again.`
-        );
-        return;
-      }
-
-      // Only block on the rider check when their position is actually fresh;
-      // otherwise it is a guess and the dropoff distance stands alone.
-      if (
-        riderPosition.isFresh &&
-        distToRiderKm !== null &&
-        distToRiderKm > RIDER_PROXIMITY_THRESHOLD_KM
-      ) {
-        setVerifyError(
-          `You are ${distToRiderKm.toFixed(2)} km away from the rider. Confirm with them before completing the trip.`
-        );
-        return;
+      if (riderPosition.isFresh && riderPosition.coordinate) {
+        const riderProximity = evaluateProximity({
+          from: fix.point,
+          to: {
+            latitude: riderPosition.coordinate[1],
+            longitude: riderPosition.coordinate[0],
+          },
+          accuracyM: fix.accuracyM,
+        });
+        if (!riderProximity.withinTolerance) {
+          setVerifyNotice(
+            `The rider's last known position is ${formatDistance(riderProximity.distanceM)} away. Confirm with them before completing the trip.`
+          );
+        }
       }
 
       setLocationVerified(true);
@@ -650,28 +703,25 @@ export default function RideDetailsScreen() {
         return;
       }
 
-      // If starting trip, check proximity to pickup location first
+      // If starting trip, check proximity to pickup location first.
+      // 500 m with the device's accuracy forgiven — the old 200 m gate was
+      // tighter than consumer GPS can reliably resolve.
       if (status === 'in_progress' && !bypassModal) {
-        if (!currentLocation || !pickupCoordinate) {
-          setProximityAlert({ visible: true, distanceKm: 0, type: 'pickup' });
-          setUpdating(false);
-          setActionLabel(null);
-          return;
-        }
+        const fix = await resolveDriverFix(false);
 
-        const distance = calculateDistance(
-          currentLocation.latitude,
-          currentLocation.longitude,
-          pickupCoordinate[1],
-          pickupCoordinate[0]
-        );
+        if (fix && pickupPoint) {
+          const proximity = evaluateProximity({
+            from: fix.point,
+            to: pickupPoint,
+            accuracyM: fix.accuracyM,
+          });
 
-        // If driver is more than 200m away from pickup, show alert
-        if (distance > 0.2) {
-          setProximityAlert({ visible: true, distanceKm: distance, type: 'pickup' });
-          setUpdating(false);
-          setActionLabel(null);
-          return;
+          if (!proximity.withinTolerance) {
+            setProximityAlert({ visible: true, distanceKm: proximity.distanceM / 1000, type: 'pickup' });
+            setUpdating(false);
+            setActionLabel(null);
+            return;
+          }
         }
       }
 
@@ -788,7 +838,14 @@ export default function RideDetailsScreen() {
           ? await shareRideReceipt(ride, 'driver', 'pdf')
           : await exportRideReceipt(ride, 'driver', 'pdf');
         if (action === 'download') {
-          showSuccess('Receipt saved', 'Your PDF ride sheet has been saved on this device.');
+          Alert.alert(
+            'Receipt saved',
+            'Your PDF ride sheet has been saved on this device.',
+            [
+              { text: 'OK', style: 'default' },
+              { text: 'Open File', onPress: () => openFileLocation(uri) },
+            ]
+          );
         }
         console.log('[RideReceipt] Generated:', uri);
         return;
@@ -805,7 +862,14 @@ export default function RideDetailsScreen() {
       if (action === 'share') {
         await shareReceiptFile(finalUri, 'image');
       } else {
-        showSuccess('Receipt image saved', 'Your PNG ride sheet has been saved on this device.');
+        Alert.alert(
+          'Receipt image saved',
+          'Your PNG ride sheet has been saved on this device.',
+          [
+            { text: 'OK', style: 'default' },
+            { text: 'Open File', onPress: () => openFileLocation(finalUri) },
+          ]
+        );
       }
       console.log('[RideReceipt] Generated PNG:', finalUri);
     } catch (error: any) {
@@ -840,18 +904,22 @@ export default function RideDetailsScreen() {
           autoCenter={Boolean(routeFitCoordinates?.length)}
           onPressCoordinate={handleMapTap}
         >
-          <MapboxMarker
-            id="pickup"
-            coordinate={pickupCoordinate}
-            title="Pickup"
-            color={BRAND.primary}
-          />
-          <MapboxMarker
-            id="dropoff"
-            coordinate={dropoffCoordinate}
-            title="Dropoff"
-            color="black"
-          />
+ {pickupCoordinate ? (
+ <MapboxMarker
+ id="pickup"
+ coordinate={pickupCoordinate}
+ title="Pickup"
+ color={BRAND.primary}
+ />
+ ) : null}
+ {dropoffCoordinate ? (
+ <MapboxMarker
+ id="dropoff"
+ coordinate={dropoffCoordinate}
+ title="Dropoff"
+ color="black"
+ />
+ ) : null}
           {riderCoordinate ? (
             <MapboxMarker id="rider-current" coordinate={riderCoordinate} title="Rider current location" color="#2563EB" />
           ) : null}
@@ -859,128 +927,190 @@ export default function RideDetailsScreen() {
             <MapboxMarker id="driver-current" coordinate={driverCoordinate} title="Tricycle current location" color="#10B981" />
           ) : null}
         </MapboxMap>
-        <TouchableOpacity onPress={() => setShowFullMap(true)} style={styles.fullMapBtn}>
-          <MaterialCommunityIcons name="fullscreen" size={18} color="#000" />
+        
+        {/* Fade overlay at bottom of map - gradient fade */}
+        <LinearGradient
+          colors={['transparent', 'rgba(12, 9, 8, 0.6)', '#0C0908']}
+          style={styles.mapFadeOverlay}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+        />
+        
+        <TouchableOpacity onPress={() => setShowFullMap(true)} style={[styles.fullMapBtn, { right: scale(16) }]}>
+          <MaterialCommunityIcons name="fullscreen" size={16} color="#FAF6F1" />
           <Text style={styles.fullMapBtnText}>Full Map</Text>
         </TouchableOpacity>
+        
         <SafeAreaView pointerEvents="box-none" style={[styles.headerSafe, { paddingTop: Math.max(0, verticalScale(8)) }]}>
           <View pointerEvents="box-none" style={[styles.headerRow, { paddingHorizontal: scale(16), paddingVertical: verticalScale(8) }]}>
-            <TouchableOpacity onPress={() => router.back()} style={[styles.backCircle, { backgroundColor: theme.colors.surface }]}>
-              <MaterialCommunityIcons name="arrow-left" size={24} color={theme.colors.textPrimary} />
+            <TouchableOpacity onPress={() => router.back()} style={[styles.backCircle, { backgroundColor: 'rgba(23, 17, 13, 0.8)' }]}>
+              <MaterialCommunityIcons name="arrow-left" size={22} color="#FAF6F1" />
             </TouchableOpacity>
-            <View style={[styles.statusPill, { backgroundColor: BRAND.primary }]}>
-              <Text style={[styles.statusText, { color: '#000' }]}>{safeRideStatus}</Text>
-            </View>
+            <TouchableOpacity onPress={() => setShowShareModal(true)} style={[styles.shareCircle, { backgroundColor: '#FF9100' }]}>
+              <MaterialCommunityIcons name="share-variant" size={20} color="#190E02" />
+            </TouchableOpacity>
           </View>
         </SafeAreaView>
       </View>
 
-      <ScrollView
-        style={styles.contentContainer}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          // Android devices with the 3-button navigation bar enabled lose the
-          // last ~48dp to the system bar; without this the "Complete Ride"
-          // button sits under it and cannot be tapped.
-          paddingBottom: Math.max(insets.bottom, 0) + scale(120),
-        }}
-      >
-        <View style={styles.receiptActions}>
-          <TouchableOpacity onPress={() => openReceiptModal('share')} style={[styles.receiptBtn, { backgroundColor: BRAND.primary }]}>
-            <MaterialCommunityIcons name="share-variant" size={18} color="#000" />
-            <Text style={styles.receiptBtnText}>Share</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => openReceiptModal('download')} style={[styles.receiptBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}>
-            <MaterialCommunityIcons name="download" size={18} color={theme.colors.textPrimary} />
-            <Text style={[styles.receiptBtnText, { color: theme.colors.textPrimary }]}>Download</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Rider Info */}
-        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <Text style={[styles.sectionHeader, { color: theme.colors.textSecondary }]}>PASSENGER</Text>
-          <View style={styles.riderRow}>
-            {ride.users?.profile_picture_url ? (
-              <Image
-                source={{ uri: ride.users.profile_picture_url }}
-                style={styles.avatarImage}
-              />
-            ) : (
-              <View style={styles.avatarPlaceholder}><Text style={{ fontSize: 20 }}>👤</Text></View>
-            )}
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.riderName, { color: theme.colors.textPrimary }]}>{ride.users?.first_name || 'Passenger Name'}</Text>
-              <Text style={[styles.riderSub, { color: theme.colors.textSecondary }]}>Rating: {ride.users?.rating || '5.0'} ★</Text>
-            </View>
-            <View style={styles.actionButtons}>
-              <TouchableOpacity
-                onPress={() => {
-                  const phoneNumber = String(ride.users?.phone_number || '').trim();
-                  if (!phoneNumber) return;
-                  Linking.openURL(`tel:${phoneNumber.replace(/[\s\-\(\)]/g, '')}`).catch(() => undefined);
-                }}
-                style={[styles.callBtn, { backgroundColor: theme.colors.inputBackground }]}
-              >
-                <MaterialCommunityIcons name="phone" size={20} color={BRAND.primary} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => router.push(`/driver/chat?rideId=${rideId}`)}
-                style={[styles.chatBtn, { backgroundColor: theme.colors.primary }]}
-              >
-                <MaterialCommunityIcons name="message" size={20} color="#FFF" />
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-
-        {/* Route Info */}
-        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <Text style={[styles.sectionHeader, { color: theme.colors.textSecondary }]}>ROUTE</Text>
-          <View style={styles.routeRow}>
-            <View style={{ alignItems: 'center', marginRight: 12 }}>
-              <View style={[styles.dot, { backgroundColor: BRAND.primary }]} />
-              <View style={[styles.line, { backgroundColor: theme.colors.border }]} />
-              <View style={[styles.square, { borderColor: theme.colors.textPrimary }]} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={{ height: 40, justifyContent: 'center' }}>
-                <Text style={[styles.address, { color: theme.colors.textPrimary }]}>{ride.pickup_zone}</Text>
-              </View>
-              <View style={{ height: 20 }} />
-              <View style={{ height: 40, justifyContent: 'center' }}>
-                <Text style={[styles.address, { color: theme.colors.textPrimary }]}>{ride.destination_zone}</Text>
-              </View>
-            </View>
-          </View>
-          <View style={[styles.routeSummary, { borderTopColor: theme.colors.border }]}>
-            <View>
-              <Text style={[styles.routeSummaryLabel, { color: theme.colors.textSecondary }]}>Distance</Text>
-              <Text style={[styles.routeSummaryValue, { color: theme.colors.textPrimary }]}>{routeLoading ? 'Calculating...' : `${displayDistanceKm || 0} km`}</Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={[styles.routeSummaryLabel, { color: theme.colors.textSecondary }]}>{shouldShowEta ? 'ETA' : 'Duration'}</Text>
-              <Text style={[styles.routeSummaryValue, { color: theme.colors.textPrimary }]}>
-                {routeLoading ? 'Calculating...' : `${shouldShowEta ? displayEtaMin || 0 : displayDurationMin || 0} min`}
+      <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
+        <ScrollView
+          style={styles.contentContainer}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            paddingBottom: Math.max(insets.bottom, 0) + scale(100),
+          }}
+        >
+        {/* Header Row */}
+        <View style={styles.headerRowContent}>
+          <View>
+            <Text style={styles.rideDetailsTitle}>Ride details</Text>
+            <View style={styles.dateRow}>
+              <MaterialCommunityIcons name="calendar" size={12} color="#A79B90" />
+              <Text style={styles.rideDetailsDate}>
+                {new Date(ride?.created_at).toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'})}, {new Date(ride?.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
               </Text>
             </View>
           </View>
+          <View style={[styles.statusBadge, { backgroundColor: rideStatus === 'completed' ? '#1DBF84' : rideStatus === 'cancelled' ? '#FF5C58' : rideStatus === 'in_progress' ? '#FF9100' : '#A79B90' }]}>
+            <MaterialCommunityIcons 
+              name={rideStatus === 'completed' ? 'check-circle' : rideStatus === 'cancelled' ? 'close-circle' : rideStatus === 'in_progress' ? 'clock' : 'clock-outline'} 
+              size={12} 
+              color="#fff" 
+            />
+            <Text style={styles.statusBadgeText}>{safeRideStatus}</Text>
+          </View>
+        </View>
+        
+        {/* Route Card */}
+        <View style={styles.card}>
+          <View style={styles.routeCard}>
+            <View style={styles.routeTimeline}>
+              <View style={[styles.routeDot, { backgroundColor: '#FF9100' }]} />
+              <View style={styles.routeLine} />
+              <View style={[styles.routeSquare, { borderColor: '#FAF6F1', backgroundColor: 'transparent' }]} />
+            </View>
+            <View style={styles.routeAddresses}>
+              <View style={styles.routeAddressBlock}>
+                <View style={styles.routeLabelRow}>
+                  <View style={[styles.routeLabelIcon, { backgroundColor: 'rgba(255, 145, 0, 0.15)' }]}>
+                    <MaterialCommunityIcons name="map-marker" size={12} color="#FF9100" />
+                  </View>
+                  <Text style={styles.routeLabel}>Pickup</Text>
+                  <Text style={styles.routeTime}>{new Date(ride?.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</Text>
+                </View>
+                <Text style={styles.routeText} numberOfLines={2}>{ride?.pickup_zone}</Text>
+              </View>
+              <View style={{ height: 16 }} />
+              <View style={styles.routeAddressBlock}>
+                <View style={styles.routeLabelRow}>
+                  <View style={[styles.routeLabelIcon, { backgroundColor: 'rgba(255, 255, 255, 0.1)' }]}>
+                    <MaterialCommunityIcons name="map-marker" size={12} color="#FAF6F1" />
+                  </View>
+                  <Text style={styles.routeLabel}>Dropoff</Text>
+                </View>
+                <Text style={styles.routeText} numberOfLines={2}>{ride?.destination_zone}</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+        
+        {/* Stats Card */}
+        <View style={styles.card}>
+          <View style={styles.statsCard}>
+            <View style={styles.statRow}>
+              <View style={styles.statItem}>
+                <View style={[styles.statIconContainer, { backgroundColor: 'rgba(255, 145, 0, 0.12)' }]}>
+                  <MaterialCommunityIcons name="router" size={20} color="#FF9100" />
+                </View>
+                <View style={styles.statInfo}>
+                  <Text style={styles.statValue}>{routeLoading ? '...' : (displayDistanceKm > 0 ? `${displayDistanceKm.toFixed(1)} km` : '-')}</Text>
+                  <Text style={styles.statLabel}>Distance</Text>
+                </View>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statItem}>
+                <View style={[styles.statIconContainer, { backgroundColor: 'rgba(255, 145, 0, 0.12)' }]}>
+                  <MaterialCommunityIcons name="clock-outline" size={20} color="#FF9100" />
+                </View>
+                <View style={styles.statInfo}>
+                  <Text style={styles.statValue}>
+                    {routeLoading ? '...' : shouldShowEta ? (displayEtaMin > 0 ? `${Math.round(displayEtaMin)} min` : '-') : (displayDurationMin > 0 ? `${Math.round(displayDurationMin)} min` : '-')}
+                  </Text>
+                  <Text style={styles.statLabel}>{shouldShowEta ? 'ETA' : 'Duration'}</Text>
+                </View>
+              </View>
+            </View>
+          </View>
         </View>
 
-        {/* Financials */}
+        {/* Rider Card */}
         <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <Text style={[styles.sectionHeader, { color: theme.colors.textSecondary }]}>EARNINGS BREAKDOWN</Text>
-          <View style={styles.financeRow}>
-            <Text style={[styles.finLabel, { color: theme.colors.textSecondary }]}>Base Fare</Text>
-            <Text style={[styles.finValue, { color: theme.colors.textPrimary }]}>₦{fareAmount.toFixed(0)}</Text>
+          <Text style={[styles.sectionHeader, { color: theme.colors.textSecondary }]}>RIDER</Text>
+          <View style={styles.riderRow}>
+            <View style={styles.avatarImage}>
+              <Image 
+                source={{ uri: ride?.rider?.profile_picture_url || `https://ui-avatars.com/api/?name=${ride?.rider?.first_name || 'Rider'}&background=FF9101&color=fff` }} 
+                style={styles.avatarImage} 
+              />
+            </View>
+            <View style={{ flex: 1, paddingHorizontal: 10 }}>
+              <Text style={[styles.riderName, { color: theme.colors.textPrimary }]}>
+                {ride?.rider?.first_name || 'Rider'} {ride?.rider?.last_name || ''}
+              </Text>
+              <Text style={[styles.riderSub, { color: theme.colors.textSecondary }]}>
+                {ride?.rider?.phone_number || 'Phone not provided'}
+              </Text>
+            </View>
+            {ride?.rider?.phone_number && (
+              <View style={styles.actionButtons}>
+                <TouchableOpacity onPress={() => Linking.openURL(`tel:${ride?.rider?.phone_number}`)} style={styles.iconBtn}>
+                  <MaterialCommunityIcons name="phone" size={18} color="#FAF6F1" />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => router.push(`/driver/chat?rideId=${ride.id}`)} style={styles.iconBtn}>
+                  <MaterialCommunityIcons name="message" size={18} color="#FAF6F1" />
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
-          <View style={styles.financeRow}>
-            <Text style={[styles.finLabel, { color: theme.colors.textSecondary }]}>Platform Fee (15%)</Text>
-            <Text style={[styles.finValue, { color: theme.colors.error }]}>- ₦{platformFee.toFixed(0)}</Text>
+        </View>
+
+        {/* Earnings Card */}
+        <View style={styles.card}>
+          <View style={styles.earningsRow}>
+            <View>
+              <Text style={styles.amountLabel}>Total fare</Text>
+              <View style={[styles.paymentMethodBadge, { backgroundColor: '#211913' }]}>
+                 <MaterialCommunityIcons name="cash" size={12} color="#A79B90" />
+                 <Text style={styles.paymentMethodText}>Rider paid</Text>
+              </View>
+            </View>
+            <Text style={styles.amountValue}>
+              ₦{fareAmount.toLocaleString()}
+            </Text>
           </View>
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
-          <View style={styles.financeRow}>
-            <Text style={[styles.totalLabel, { color: theme.colors.textPrimary }]}>Your Earning</Text>
-            <Text style={[styles.totalValue, { color: '#10B981' }]}>₦{driverEarnings.toFixed(0)}</Text>
+          <View style={styles.earningsDivider} />
+          <View style={styles.earningsRow}>
+            <View>
+              <Text style={[styles.amountLabel, { color: '#A79B90' }]}>Platform fee</Text>
+              <Text style={[styles.earningsNote, { color: '#A79B90' }]}>15% of total fare</Text>
+            </View>
+            <Text style={[styles.amountValue, { color: '#A79B90' }]}>
+              -₦{platformFee.toLocaleString()}
+            </Text>
+          </View>
+          <View style={styles.earningsDivider} />
+          <View style={styles.earningsRow}>
+            <View>
+              <Text style={[styles.amountLabel, { color: '#FF9100' }]}>Your earnings</Text>
+              <View style={[styles.paymentMethodBadge, { backgroundColor: 'rgba(255, 145, 0, 0.15)' }]}>
+                 <MaterialCommunityIcons name="wallet" size={12} color="#FF9100" />
+                 <Text style={[styles.paymentMethodText, { color: '#FF9100' }]}>After platform fee</Text>
+              </View>
+            </View>
+            <Text style={[styles.amountValue, { color: '#FF9100' }]}>
+              ₦{driverEarnings.toLocaleString()}
+            </Text>
           </View>
         </View>
 
@@ -1089,30 +1219,132 @@ export default function RideDetailsScreen() {
           </>
         )}
 
-      {/* Completed Actions */}
-      {isCompleted && (
-        <View style={[styles.completeCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, paddingBottom: 66, marginBottom: 146 }]}>
-          <Text style={[styles.totalLabel, { color: theme.colors.textPrimary, marginBottom: 12 }]}>The Ride has been Completed</Text>
-          <TouchableOpacity onPress={() => router.back()} style={[styles.receiptBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}>
-            <MaterialCommunityIcons name="arrow-left" size={18} color={theme.colors.textPrimary} />
-            <Text style={[styles.receiptBtnText, { color: theme.colors.textPrimary }]}>Go Back</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+ {/* Completed / Cancelled Actions */}
+ {isCompleted && (
+ <View style={[styles.completeCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+ <View style={styles.completeHeader}>
+ <MaterialCommunityIcons name="check-circle" size={22} color="#10B981" />
+ <Text style={[styles.completeTitle, { color: theme.colors.textPrimary }]}>The Ride has been Completed</Text>
+ </View>
+ <TouchableOpacity onPress={() => router.back()} style={[styles.receiptBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}>
+ <MaterialCommunityIcons name="arrow-left" size={18} color={theme.colors.textPrimary} />
+ <Text style={[styles.receiptBtnText, { color: theme.colors.textPrimary }]}>Go Back</Text>
+ </TouchableOpacity>
+ </View>
+ )}
 
-      {isCancelled && (
-        <View style={[styles.completeCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, paddingBottom: 66, marginBottom: 146, marginTop: 16 }]}>
-          <Text style={[styles.totalLabel, { color: theme.colors.textPrimary, marginBottom: 12 }]}>The Ride has been Cancelled</Text>
-          <TouchableOpacity onPress={() => router.back()} style={[styles.receiptBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}>
-            <MaterialCommunityIcons name="arrow-left" size={18} color={theme.colors.textPrimary} />
-            <Text style={[styles.receiptBtnText, { color: theme.colors.textPrimary }]}>Go Back</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-
+ {isCancelled && (
+ <View style={[styles.completeCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+ <View style={styles.completeHeader}>
+ <MaterialCommunityIcons name="close-circle" size={22} color={theme.colors.error} />
+ <Text style={[styles.completeTitle, { color: theme.colors.textPrimary }]}>The Ride has been Cancelled</Text>
+ </View>
+ <TouchableOpacity onPress={() => router.back()} style={[styles.receiptBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}>
+ <MaterialCommunityIcons name="arrow-left" size={18} color={theme.colors.textPrimary} />
+ <Text style={[styles.receiptBtnText, { color: theme.colors.textPrimary }]}>Go Back</Text>
+ </TouchableOpacity>
+ </View>
+ )}
 
       </ScrollView>
+      </Animated.View>
+      
+      {/* Share Modal */}
+      <Modal
+        visible={showShareModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowShareModal(false)}
+      >
+        <TouchableOpacity 
+          style={styles.shareModalOverlayContent} 
+          activeOpacity={1}
+          onPress={() => setShowShareModal(false)}
+        >
+          <SafeAreaView edges={['bottom']} style={styles.shareModalSafeArea}>
+            <TouchableOpacity 
+              activeOpacity={1}
+              onPress={(e) => e.stopPropagation()}
+              style={styles.shareModalContainer}
+            >
+              <View style={[styles.shareModalContent, { backgroundColor: theme.colors.surface }]}>
+                <TouchableOpacity 
+                  activeOpacity={1}
+                  onPress={() => setShowShareModal(false)}
+                >
+                  <View style={styles.dragHandle} />
+                </TouchableOpacity>
+                
+                <View style={styles.shareModalHeader}>
+                  <Text style={[styles.shareModalTitle, { color: theme.colors.textPrimary }]}>Share ride</Text>
+                  <TouchableOpacity onPress={() => setShowShareModal(false)} style={styles.shareModalCloseBtn}>
+                    <MaterialCommunityIcons name="close" size={20} color={theme.colors.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={[styles.shareModalRouteCard, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
+                  <View style={styles.shareModalRouteItem}>
+                    <View style={[styles.shareModalRouteDot, { backgroundColor: '#FF9100' }]} />
+                    <View style={styles.shareModalRouteTextContainer}>
+                      <Text style={[styles.shareModalRouteLabel, { color: theme.colors.textSecondary }]}>Pickup</Text>
+                      <Text style={[styles.shareModalRouteText, { color: theme.colors.textPrimary }]} numberOfLines={2}>
+                        {ride?.pickup_zone?.replace(/\\n/g, ' ')}
+                      </Text>
+                    </View>
+                  </View>
+                  
+                  <View style={styles.shareModalRouteDivider}>
+                    <View style={[styles.shareModalRouteLine, { backgroundColor: theme.colors.border }]} />
+                    <MaterialCommunityIcons name="arrow-down" size={16} color={theme.colors.textSecondary} />
+                  </View>
+                  
+                  <View style={styles.shareModalRouteItem}>
+                    <View style={[styles.shareModalRouteDot, { backgroundColor: 'transparent', borderColor: theme.colors.textSecondary, borderWidth: 2 }]} />
+                    <View style={styles.shareModalRouteTextContainer}>
+                      <Text style={[styles.shareModalRouteLabel, { color: theme.colors.textSecondary }]}>Destination</Text>
+                      <Text style={[styles.shareModalRouteText, { color: theme.colors.textPrimary }]} numberOfLines={2}>
+                        {ride?.destination_zone?.replace(/\\n/g, ' ')}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.shareModalPriceDivider, { backgroundColor: theme.colors.border }]} />
+
+                  <View style={styles.shareModalPriceRow}>
+                    <Text style={[styles.shareModalPriceLabel, { color: theme.colors.textSecondary }]}>Your earnings</Text>
+                    <Text style={[styles.shareModalPriceText, { color: '#FF9100' }]}>
+                      ₦{driverEarnings.toLocaleString()}
+                    </Text>
+                  </View>
+                </View>
+
+                <TouchableOpacity 
+                  style={[styles.shareActionBtn, styles.shareActionBtnPrimary]}
+                  onPress={() => {
+                    setShowShareModal(false);
+                    openReceiptModal('share');
+                  }}
+                >
+                  <MaterialCommunityIcons name="share-variant" size={20} color="#190E02" />
+                  <Text style={styles.shareActionBtnText}>Share ride details</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={[styles.shareActionBtn, styles.shareActionBtnSecondary, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}
+                  onPress={() => {
+                    setShowShareModal(false);
+                    openReceiptModal('download');
+                  }}
+                >
+                  <MaterialCommunityIcons name="download" size={20} color={theme.colors.textPrimary} />
+                  <Text style={[styles.shareActionBtnText, { color: theme.colors.textPrimary }]}>Download receipt</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </SafeAreaView>
+        </TouchableOpacity>
+      </Modal>
+
       {/* Handover request */}
       <Modal
         visible={handoverVisible}
@@ -1303,6 +1535,20 @@ export default function RideDetailsScreen() {
                 </View>
               )}
 
+              {verifyNotice && !verifyError && (
+                <View
+                  style={{
+                    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                    borderColor: 'rgba(245, 158, 11, 0.35)',
+                    borderWidth: 1,
+                    borderRadius: 12,
+                    padding: 12,
+                  }}
+                >
+                  <Text style={{ color: '#B45309', fontSize: 13, lineHeight: 18 }}>{verifyNotice}</Text>
+                </View>
+              )}
+
               <TouchableOpacity
                 style={[styles.verifyBtn, { backgroundColor: locationVerified ? '#10B981' : BRAND.primary }]}
                 onPress={handleVerifyLocation}
@@ -1348,6 +1594,7 @@ export default function RideDetailsScreen() {
         <View ref={receiptRef} collapsable={false}>
           <RideReceiptTemplate ride={ride} audience="driver" />
         </View>
+      </View>
 
       <ProximityAlertModal
         visible={proximityAlert.visible}
@@ -1355,33 +1602,80 @@ export default function RideDetailsScreen() {
         type={proximityAlert.type}
         onClose={() => setProximityAlert(prev => ({ ...prev, visible: false }))}
       />
-      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  mapWrapper: { height: verticalScale(250), position: 'relative' },
+  mapWrapper: { height: 250, position: 'relative' },
   map: { ...StyleSheet.absoluteFillObject },
+  mapFadeOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 80,
+  },
   headerSafe: { ...StyleSheet.absoluteFillObject },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: scale(12) },
-  backCircle: { width: scale(44), height: scale(44), borderRadius: scale(22), justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, elevation: 4 },
-  statusPill: { paddingHorizontal: scale(12), paddingVertical: verticalScale(6), borderRadius: scale(16), justifyContent: 'center', elevation: 4 },
-  statusText: { fontSize: scale(10), fontWeight: '800' },
-  fullMapBtn: { position: 'absolute', right: 16, bottom: 16, zIndex: 20, backgroundColor: '#FFF', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 6, elevation: 4 },
-  fullMapBtnText: { fontSize: 12, fontWeight: '800', color: '#000' },
-  contentContainer: { flex: 1, marginTop: -30, borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 20, paddingTop: 30, paddingBottom: 120, overflow: 'hidden', backgroundColor: 'transparent' },
-  // Simple Hack: Content background is handled by container color, this is to overlap map. Actually simpler to set background on ScrollView but it covers map corners. 
-  // Let's rely on View structure.
-  card: { padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 16 },
-  completeCard: { padding: 16, borderRadius: 16, borderWidth: 1, marginBottom: 16},
-  sectionHeader: { fontSize: 10, fontWeight: '700', marginBottom: 12, letterSpacing: 0.5 },
-  riderRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatarPlaceholder: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#eee', justifyContent: 'center', alignItems: 'center' },
-  avatarImage: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#eee' },
-  riderName: { fontSize: 16, fontWeight: '700' },
-  riderSub: { fontSize: 12 },
+  backCircle: { width: scale(40), height: scale(40), borderRadius: scale(14), justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, elevation: 4 },
+  shareCircle: { width: scale(40), height: scale(40), borderRadius: scale(14), justifyContent: 'center', alignItems: 'center', shadowColor: '#FF9100', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, elevation: 4 },
+  statusPill: { paddingHorizontal: scale(10), paddingVertical: verticalScale(5), borderRadius: scale(14), justifyContent: 'center', elevation: 4 },
+  statusText: { fontSize: scale(9), fontWeight: '800', color: '#fff' },
+  fullMapBtn: { position: 'absolute', right: scale(16), bottom: scale(16), zIndex: 20, backgroundColor: 'rgba(23, 17, 13, 0.8)', borderRadius: scale(14), paddingHorizontal: scale(12), paddingVertical: scale(8), flexDirection: 'row', alignItems: 'center', gap: scale(6), elevation: 4 },
+  fullMapBtnText: { fontSize: 11, fontWeight: '700', color: '#FAF6F1' },
+  contentContainer: { flex: 1, padding: 16, marginTop: -20, marginBottom: 80, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#0C0908' },
+  headerRowContent: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11 },
+  card: { padding: 14, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#17110D', marginBottom: 11, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.03, elevation: 2 },
+  rideDetailsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  rideDetailsTitle: { fontSize: 20, fontWeight: '700', color: '#FAF6F1' },
+  rideDetailsDate: { fontSize: 11.5, fontWeight: '500', color: '#A79B90' },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },
+  statusBadgeText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  routeCard: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 11 },
+  routeTimeline: { alignItems: 'center', marginRight: 12, paddingTop: 4 },
+  routeDot: { width: 10, height: 10, borderRadius: 5 },
+  routeLine: { width: 2, flex: 1, marginVertical: 4, backgroundColor: 'rgba(255,255,255,0.1)' },
+  routeSquare: { width: 10, height: 10, borderWidth: 2, borderRadius: 2 },
+  routeAddresses: { flex: 1 },
+  routeAddressBlock: { marginBottom: 4 },
+  routeLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  routeLabelIcon: { width: 24, height: 24, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
+  routeLabel: { fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, color: '#A79B90' },
+  routeTime: { fontSize: 11, fontWeight: '500', color: '#FF9100', marginLeft: 'auto' },
+  routeText: { fontSize: 14, fontWeight: '500', lineHeight: 20, color: '#FAF6F1' },
+  statsCard: { flexDirection: 'row', marginBottom: 11 },
+  statRow: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  statItem: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
+  statIconContainer: { width: 40, height: 40, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  statInfo: { flex: 1 },
+  statValue: { fontSize: 16, fontWeight: '700', color: '#FAF6F1', marginBottom: 2 },
+  statLabel: { fontSize: 12, fontWeight: '500', color: '#A79B90' },
+  statDivider: { width: 1, height: 40, backgroundColor: 'rgba(255,255,255,0.06)', marginHorizontal: 4 },
+  amountRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  earningsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  earningsDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.06)', marginVertical: 10 },
+  earningsNote: { fontSize: 10, color: '#A79B90', marginTop: 2 },
+  amountLabel: { fontSize: 11, fontWeight: '600', marginBottom: 4, color: '#A79B90' },
+  amountValue: { fontSize: 18, fontWeight: '800', color: '#FF9100' },
+  paymentMethodBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#211913' },
+  paymentMethodText: { fontSize: 10, fontWeight: '600', textTransform: 'uppercase', color: '#A79B90' },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  iconBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#FF9100', justifyContent: 'center', alignItems: 'center' },
+  completeCard: { paddingVertical: 20, paddingHorizontal: 18, borderRadius: 16, borderWidth: 1, marginTop: 8, marginBottom: 160 },
+ completeHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 18 },
+ completeTitle: { flex: 1, fontSize: 15, fontWeight: "700", lineHeight: 22 },
+  sectionHeader: { fontSize: 10, fontWeight: '700', marginBottom: 10, letterSpacing: 0.5 },
+  sectionTitle: { fontSize: 10, fontWeight: '700', marginBottom: 10, letterSpacing: 0.5 },
+  riderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  riderAvatarContainer: { position: 'relative' },
+  riderAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#eee' },
+  avatarPlaceholder: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#eee', justifyContent: 'center', alignItems: 'center' },
+  avatarImage: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#eee' },
+  riderName: { fontSize: 14, fontWeight: '700' },
+  riderPhone: { fontSize: 11 },
+  riderSub: { fontSize: 11 },
   callBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
   actionButtons: { flexDirection: 'row', gap: 8 },
   chatBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.2, elevation: 3 },
@@ -1391,34 +1685,71 @@ const styles = StyleSheet.create({
   routeSummaryValue: { fontSize: 16, fontWeight: '700', marginTop: 2 },
   dot: { width: 10, height: 10, borderRadius: 5 },
   line: { width: 2, flex: 1, marginVertical: 4 },
-  square: { width: 10, height: 10, borderWidth: 2 },
-  address: { fontSize: 14, fontWeight: '600' },
-  financeRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  finLabel: { fontSize: 13 },
-  finValue: { fontSize: 13, fontWeight: '600' },
-  divider: { height: 1, marginVertical: 8 },
-  totalLabel: { fontSize: 14, fontWeight: '700' },
+  square: { width: 8, height: 8, borderWidth: 2 },
+  address: { fontSize: 13, fontWeight: '600' },
+  financeRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+  finLabel: { fontSize: 12 },
+  finValue: { fontSize: 12, fontWeight: '600' },
+  divider: { height: 1, marginVertical: 6 },
+  totalLabel: { fontSize: 12, fontWeight: '700' },
   totalValue: { fontSize: 18, fontWeight: '800' },
-  mainBtn: { height: 56, borderRadius: 16, justifyContent: 'center', alignItems: 'center', },
-  busyAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  btnText: { fontSize: 16, fontWeight: '800', color: '#000' },
-  receiptActions: { flexDirection: 'row', gap: 12, marginBottom: 16 },
-  receiptBtn: { flex: 1, minHeight: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
-  receiptBtnText: { color: '#000', fontWeight: '800', fontSize: 14 },
+  mainBtn: { height: 50, borderRadius: 14, justifyContent: 'center', alignItems: 'center', },
+  busyAction: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  btnText: { fontSize: 14, fontWeight: '800', color: '#000' },
+  receiptActions: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+  receiptBtn: { flex: 1, minHeight: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 },
+  receiptBtnText: { color: '#000', fontWeight: '800', fontSize: 13 },
   hiddenReceipt: { position: 'absolute', left: -1200, top: 0, opacity: 1 },
   modalOverlay: { flex: 1, justifyContent: 'flex-end' },
-  modalContent: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 32, maxHeight: '88%' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  modalTitle: { fontSize: 20, fontWeight: '700' },
-  modalBody: { gap: 16 },
-  modalText: { fontSize: 14, lineHeight: 20 },
-  locationCheck: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 12, borderWidth: 1 },
-  checkLabel: { fontSize: 16, fontWeight: '600' },
-  checkSublabel: { fontSize: 12, marginTop: 4 },
-  verifyBtn: { paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginBottom: 12 },
-  verifyBtnText: { fontSize: 16, fontWeight: '700' },
-  completeBtn: { paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginBottom: 8 },
-  completeBtnText: { fontSize: 16, fontWeight: '700' },
-  cancelBtn: { paddingVertical: 14, borderRadius: 12, alignItems: 'center', borderWidth: 1, borderColor: 'transparent' },
-  cancelBtnText: { fontSize: 16, fontWeight: '600' },
+  modalContent: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16, paddingBottom: 24, maxHeight: '88%' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  modalTitle: { fontSize: 16, fontWeight: '700' },
+  modalBody: { gap: 12 },
+  modalText: { fontSize: 13, lineHeight: 18 },
+  locationCheck: { flexDirection: 'row', alignItems: 'center', padding: 12, borderRadius: 12, borderWidth: 1 },
+  checkLabel: { fontSize: 14, fontWeight: '600' },
+  checkSublabel: { fontSize: 11, marginTop: 3 },
+  verifyBtn: { paddingVertical: 12, borderRadius: 12, alignItems: 'center', marginBottom: 10 },
+  verifyBtnText: { fontSize: 14, fontWeight: '700' },
+  completeBtn: { paddingVertical: 12, borderRadius: 12, alignItems: 'center', marginBottom: 6 },
+  completeBtnText: { fontSize: 14, fontWeight: '700' },
+  cancelBtn: { paddingVertical: 12, borderRadius: 12, alignItems: 'center', borderWidth: 1, borderColor: 'transparent' },
+  cancelBtnText: { fontSize: 14, fontWeight: '600' },
+  routeContainer: { flexDirection: 'row' },
+  timeline: { alignItems: 'center', marginRight: 12, paddingTop: 4 },
+  addresses: { flex: 1 },
+  addressBlock: { justifyContent: 'center' },
+  addressLabel: { fontSize: 10, marginBottom: 2 },
+  addressText: { fontSize: 13, fontWeight: '600' },
+  statsRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+  // Share modal styles
+  shareModalOverlayContent: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  shareModalSafeArea: { width: '100%', justifyContent: 'flex-end' },
+  shareModalContainer: { width: '100%' },
+  shareModalContent: { width: '100%', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingBottom: 34 },
+  shareModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  shareModalTitle: { fontSize: 22, fontWeight: '700' },
+  shareModalCloseBtn: { width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)' },
+  shareModalRouteCard: { borderRadius: 16, padding: 16, marginBottom: 20, borderWidth: 1 },
+  shareModalRouteItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  shareModalRouteDot: { width: 12, height: 12, borderRadius: 6, marginTop: 3 },
+  shareModalRouteTextContainer: { flex: 1 },
+  shareModalRouteLabel: { fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 },
+  shareModalRouteText: { fontSize: 14, lineHeight: 20 },
+  shareModalRouteDivider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 12, paddingLeft: 5 },
+  shareModalRouteLine: { width: 2, height: 20 },
+  shareModalPriceDivider: { height: 1, marginVertical: 12 },
+  shareModalPriceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  shareModalPriceLabel: { fontSize: 13, fontWeight: '500' },
+  shareModalPriceText: { fontSize: 18, fontWeight: '700' },
+  shareActionBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 16, borderRadius: 14, marginBottom: 12 },
+  shareActionBtnPrimary: { backgroundColor: '#FF9100' },
+  shareActionBtnSecondary: { borderWidth: 1 },
+  shareActionBtnText: { fontSize: 15, fontWeight: '600', color: '#190E02' },
+  dragHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)', alignSelf: 'center', marginBottom: 20 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8, alignItems: 'center' },
+  rowLabel: { fontSize: 12 },
+  rowValue: { fontSize: 12, fontWeight: '600' },
+  paymentMethod: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6 },
+  methodText: { fontSize: 10, fontWeight: '600', textTransform: 'uppercase' },
 });

@@ -18,8 +18,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { useTheme } from '@/context/ThemeContext';
 import { apiService } from '@/services/api';
 import { COLORS } from '@/utils/colors';
-import { isValidEmail, isValidPhone, normalizeNigerianPhone } from '@/utils/validation';
+import { isValidPhone, normalizeNigerianPhone } from '@/utils/validation';
 import { EditProfileSkeleton } from '@/components/EditProfileSkeleton';
+import { SPACING, RADIUS, TYPE } from '@/constants/design';
 
 interface ProfileData {
   id: string;
@@ -105,7 +106,6 @@ export default function EditProfileScreen() {
 
     if (!formData.firstName.trim()) newErrors.firstName = 'First name is required';
     if (!formData.lastName.trim()) newErrors.lastName = 'Last name is required';
-    if (!isValidEmail(formData.email)) newErrors.email = 'Invalid email address';
     if (!isValidPhone(formData.phone)) newErrors.phone = 'Invalid phone number';
 
     setErrors(newErrors);
@@ -187,7 +187,6 @@ export default function EditProfileScreen() {
       await apiService.put('/user/details', {
         firstName: formData.firstName,
         lastName: formData.lastName,
-        email: formData.email,
         phone: normalizedPhone,
       });
 
@@ -231,7 +230,7 @@ export default function EditProfileScreen() {
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 80 }}
+          contentContainerStyle={{ paddingBottom: 100 }}
         >
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
@@ -239,70 +238,47 @@ export default function EditProfileScreen() {
               <MaterialCommunityIcons name="arrow-left" size={24} color={colors.primary} />
             </TouchableOpacity>
             <Text style={[styles.headerTitle, { color: colors.text }]}>Edit Profile</Text>
-            {!editMode ? (
-              <TouchableOpacity onPress={() => setEditMode(true)}>
-                <MaterialCommunityIcons name="pencil" size={24} color={colors.primary} />
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity onPress={() => setEditMode(false)}>
-                <MaterialCommunityIcons name="close" size={24} color={colors.destructive} />
-              </TouchableOpacity>
-            )}
+            <View style={{ width: 24 }} />
           </View>
 
           {/* Profile Picture */}
-          <View style={[styles.card, { backgroundColor: colors.card || colors.background, borderColor: colors.border }]}>
+          <View style={{ alignItems: 'center', paddingVertical: 20 }}>
             <TouchableOpacity 
-              onPress={editMode ? uploadProfileImage : undefined}
-              style={styles.profileImageSection}
-              disabled={!editMode || uploadingImage}
+              onPress={uploadProfileImage}
+              style={styles.profileImageContainer}
+              disabled={uploadingImage}
             >
-              <View style={styles.profileImageContainer}>
-                <Image
-                  source={{ uri: formData.profileImage }}
-                  style={styles.profileImage}
-                />
-                {editMode && (
-                  <View style={[styles.uploadOverlay, { backgroundColor: 'rgba(0, 0, 0, 0.4)' }]}>
-                    {uploadingImage ? (
-                      <ActivityIndicator color="white" size="large" />
-                    ) : (
-                      <>
-                        <MaterialCommunityIcons name="camera-plus" size={40} color="white" />
-                        <Text style={styles.uploadText}>Change Photo</Text>
-                      </>
-                    )}
-                  </View>
-                )}
-              </View>
-              <Text style={[styles.profileImageLabel, { color: colors.textSecondary }]}>
-                {editMode ? 'Tap to change photo' : 'Profile Photo'}
-              </Text>
+              <Image
+                source={{ uri: formData.profileImage }}
+                style={styles.profileImage}
+              />
+              {uploadingImage ? (
+                <View style={[styles.uploadOverlay, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]}>
+                  <ActivityIndicator color="white" size="large" />
+                </View>
+              ) : (
+                <View style={[styles.cameraOverlay, { backgroundColor: 'rgba(0, 0, 0, 0.4)' }]}>
+                  <MaterialCommunityIcons name="camera" size={20} color="white" />
+                </View>
+              )}
             </TouchableOpacity>
+            <Text style={[styles.profileImageLabel, { color: colors.textSecondary }]}>
+              Tap to change photo
+            </Text>
           </View>
 
-          <View style={[styles.detailsCard, { backgroundColor: colors.card || colors.background, borderColor: colors.border }]}>
-            <Text style={[styles.detailsTitle, { color: colors.textSecondary }]}>PROFILE DETAILS</Text>
-            <DetailRow label="First Name" value={formData.firstName || 'N/A'} colors={colors} />
-            <DetailRow label="Last Name" value={formData.lastName || 'N/A'} colors={colors} />
-            <DetailRow label="Email" value={formData.email || 'N/A'} colors={colors} />
-            <DetailRow label="Phone" value={formData.phone || 'N/A'} colors={colors} />
-            <DetailRow label="Role" value={formData.role || 'user'} colors={colors} />
-            <DetailRow label="Status" value={formData.status || 'pending'} colors={colors} />
-            <DetailRow label="Emergency Contact" value={formData.emergencyContact || 'N/A'} colors={colors} />
-            <DetailRow label="Emergency Phone" value={formData.emergencyPhone || 'N/A'} colors={colors} />
-          </View>
-
-          {/* Form Fields */}
-          <View style={[styles.card, { backgroundColor: colors.card || colors.background, borderColor: colors.border }]}>
+          {/* Personal Info Section */}
+          <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Personal Info</Text>
+            
             {/* First Name */}
-            <View style={styles.formGroup}>
-              <Text style={[styles.label, { color: colors.text }]}>First Name *</Text>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>First Name</Text>
               <TextInput
                 style={[
                   styles.input,
                   {
-                    backgroundColor: isDark ? colors.background : '#F5F5F5',
+                    backgroundColor: colors.inputBackground,
                     color: colors.text,
                     borderColor: errors.firstName ? colors.destructive : colors.border,
                   }
@@ -311,7 +287,6 @@ export default function EditProfileScreen() {
                 placeholderTextColor={colors.textSecondary}
                 value={formData.firstName}
                 onChangeText={(value) => handleInputChange('firstName', value)}
-                editable={editMode}
               />
               {errors.firstName && (
                 <Text style={[styles.errorText, { color: colors.destructive }]}>{errors.firstName}</Text>
@@ -319,13 +294,13 @@ export default function EditProfileScreen() {
             </View>
 
             {/* Last Name */}
-            <View style={styles.formGroup}>
-              <Text style={[styles.label, { color: colors.text }]}>Last Name *</Text>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Last Name</Text>
               <TextInput
                 style={[
                   styles.input,
                   {
-                    backgroundColor: isDark ? colors.background : '#F5F5F5',
+                    backgroundColor: colors.inputBackground,
                     color: colors.text,
                     borderColor: errors.lastName ? colors.destructive : colors.border,
                   }
@@ -334,45 +309,43 @@ export default function EditProfileScreen() {
                 placeholderTextColor={colors.textSecondary}
                 value={formData.lastName}
                 onChangeText={(value) => handleInputChange('lastName', value)}
-                editable={editMode}
               />
               {errors.lastName && (
                 <Text style={[styles.errorText, { color: colors.destructive }]}>{errors.lastName}</Text>
               )}
             </View>
 
-            {/* Email */}
-            <View style={styles.formGroup}>
-              <Text style={[styles.label, { color: colors.text }]}>Email *</Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: isDark ? colors.background : '#F5F5F5',
-                    color: colors.text,
-                    borderColor: errors.email ? colors.destructive : colors.border,
-                  }
-                ]}
-                placeholder="Enter email address"
-                placeholderTextColor={colors.textSecondary}
-                value={formData.email}
-                onChangeText={(value) => handleInputChange('email', value)}
-                keyboardType="email-address"
-                editable={editMode}
-              />
-              {errors.email && (
-                <Text style={[styles.errorText, { color: colors.destructive }]}>{errors.email}</Text>
-              )}
+            {/* Status (Read-only) */}
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Status</Text>
+              <View style={[styles.readOnlyField, { backgroundColor: colors.inputBackground, borderColor: colors.border }]}>
+                <Text style={[styles.readOnlyText, { color: colors.textSecondary }]}>{formData.status || 'Active'}</Text>
+                <MaterialCommunityIcons name="lock" size={16} color={colors.textSecondary} />
+              </View>
+            </View>
+          </View>
+
+          {/* Contact Info Section */}
+          <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Contact Info</Text>
+            
+            {/* Email (Read-only) */}
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Email</Text>
+              <View style={[styles.readOnlyField, { backgroundColor: colors.inputBackground, borderColor: colors.border }]}>
+                <Text style={[styles.readOnlyText, { color: colors.textSecondary }]}>{formData.email}</Text>
+                <MaterialCommunityIcons name="lock" size={16} color={colors.textSecondary} />
+              </View>
             </View>
 
             {/* Phone */}
-            <View style={[styles.formGroup, { marginTop: 0 }]}>
-              <Text style={[styles.label, { color: colors.text }]}>Phone Number *</Text>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Phone Number</Text>
               <TextInput
                 style={[
                   styles.input,
                   {
-                    backgroundColor: isDark ? colors.background : '#F5F5F5',
+                    backgroundColor: colors.inputBackground,
                     color: colors.text,
                     borderColor: errors.phone ? colors.destructive : colors.border,
                   }
@@ -382,33 +355,69 @@ export default function EditProfileScreen() {
                 value={formData.phone}
                 onChangeText={(value) => handleInputChange('phone', value)}
                 keyboardType="phone-pad"
-                editable={editMode}
               />
               {errors.phone && (
                 <Text style={[styles.errorText, { color: colors.destructive }]}>{errors.phone}</Text>
               )}
             </View>
+
+            {/* Emergency Contact */}
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Emergency Contact</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: colors.border,
+                  }
+                ]}
+                placeholder="Enter emergency contact name"
+                placeholderTextColor={colors.textSecondary}
+                value={formData.emergencyContact}
+                onChangeText={(value) => handleInputChange('emergencyContact', value)}
+              />
+            </View>
+
+            {/* Emergency Phone */}
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Emergency Phone</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: colors.border,
+                  }
+                ]}
+                placeholder="Enter emergency phone number"
+                placeholderTextColor={colors.textSecondary}
+                value={formData.emergencyPhone}
+                onChangeText={(value) => handleInputChange('emergencyPhone', value)}
+                keyboardType="phone-pad"
+              />
+            </View>
           </View>
 
           {/* Save Button */}
-          {editMode && (
-            <View style={styles.buttonSection}>
-              <TouchableOpacity
-                onPress={handleSave}
-                disabled={saving}
-                style={[styles.saveButton, { backgroundColor: colors.primary }]}
-              >
-                {saving ? (
-                  <ActivityIndicator color="white" size="small" />
-                ) : (
-                  <>
-                    <MaterialCommunityIcons name="check" size={20} color="white" />
-                    <Text style={styles.saveButtonText}>Save Changes</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            </View>
-          )}
+          <View style={styles.buttonSection}>
+            <TouchableOpacity
+              onPress={handleSave}
+              disabled={saving}
+              style={[styles.saveButton, { backgroundColor: colors.primary, opacity: saving ? 0.6 : 1 }]}
+            >
+              {saving ? (
+                <ActivityIndicator color="white" size="small" />
+              ) : (
+                <>
+                  <MaterialCommunityIcons name="check" size={20} color="white" />
+                  <Text style={styles.saveButtonText}>Save Changes</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -419,45 +428,40 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingVertical: 12,
     borderBottomWidth: 1,
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: 24,
     fontWeight: '700',
   },
-  card: {
-    marginHorizontal: 16,
-    marginTop: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  profileImageSection: {
-    alignItems: 'center',
-  },
   profileImageContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
+    width: 100,
+    height: 100,
+    borderRadius: 50,
     overflow: 'hidden',
     position: 'relative',
   },
   profileImage: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+  },
+  cameraOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderBottomLeftRadius: 50,
+    borderBottomRightRadius: 50,
   },
   uploadOverlay: {
     position: 'absolute',
@@ -467,38 +471,35 @@ const styles = StyleSheet.create({
     bottom: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 60,
-  },
-  uploadText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 8,
+    borderRadius: 50,
   },
   profileImageLabel: {
     fontSize: 12,
-    marginTop: 12,
+    marginTop: 10,
+    fontWeight: '500',
   },
-  detailsCard: {
-    marginHorizontal: 16,
-    marginBottom: 16,
+  section: {
+    marginHorizontal: 18,
+    marginTop: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 16,
   },
-  detailsTitle: {
-    fontSize: 12,
-    fontWeight: '800',
+  sectionTitle: {
+    fontSize: 11,
+    fontWeight: '700',
     letterSpacing: 0.5,
-    marginBottom: 8,
+    textTransform: 'uppercase',
+    marginBottom: 12,
   },
-  formGroup: {
+  fieldGroup: {
     marginBottom: 16,
   },
   label: {
     fontSize: 12,
     fontWeight: '600',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   input: {
     borderWidth: 1,
@@ -507,20 +508,33 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 14,
   },
+  readOnlyField: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  readOnlyText: {
+    fontSize: 14,
+  },
   errorText: {
     fontSize: 11,
     marginTop: 4,
   },
   buttonSection: {
-    paddingHorizontal: 16,
-    marginTop: 20,
+    paddingHorizontal: 18,
+    marginTop: 24,
+    marginBottom: 16,
   },
   saveButton: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     paddingVertical: 12,
-    borderRadius: 8,
+    borderRadius: RADIUS.button,
     gap: 8,
   },
   saveButtonText: {
@@ -529,10 +543,3 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
-
-const DetailRow = ({ label, value, colors }: any) => (
-  <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-    <Text style={{ color: colors.textSecondary, fontSize: 13, fontWeight: '600' }}>{label}</Text>
-    <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700', flexShrink: 1, textAlign: 'right' }}>{value}</Text>
-  </View>
-);

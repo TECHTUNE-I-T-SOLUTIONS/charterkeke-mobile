@@ -1,7 +1,9 @@
 import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { jwtDecode } from 'jwt-decode';
 import { apiService } from './api';
 import { cacheService } from './cache';
+import { Platform } from 'react-native';
 
 interface TokenPayload {
   sub: string;
@@ -14,6 +16,99 @@ interface TokenPayload {
 const SESSION_LIFESPAN_MS = 365 * 2 * 24 * 60 * 60 * 1000; // 2 years
 const REFRESH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // Refresh during the final month
 
+// SecureStore has a 2048 byte limit - chunk large values like PharmaGo does
+const CHUNK_SIZE = 1800;
+const APP_PREFIX = 'charterkeke.';
+export const TOKENS_KEY = `${APP_PREFIX}auth.tokens`;
+export const AUTH_TOKEN_KEY = `${APP_PREFIX}auth.accessToken`;
+export const REFRESH_TOKEN_KEY = `${APP_PREFIX}auth.refreshToken`;
+const BACKUP_TOKENS_KEY = `${APP_PREFIX}auth.tokens.backup`;
+
+/** Helper to generate chunk keys */
+const countKey = (key: string) => `${key}.chunks`;
+const chunkKey = (key: string, i: number) => `${key}.${i}`;
+
+/** Clear all chunks for a key */
+async function clearChunks(key: string) {
+  try {
+    const raw = await SecureStore.getItemAsync(countKey(key));
+    const count = raw ? Number(raw) : 0;
+    if (!count) return;
+    await Promise.all(
+      Array.from({ length: count }, (_, i) => SecureStore.deleteItemAsync(chunkKey(key, i)))
+    );
+    await SecureStore.deleteItemAsync(countKey(key));
+  } catch (error) {
+    console.warn('[AUTH] Failed to clear chunks:', error);
+  }
+}
+
+/** Robust storage adapter that chunks large values (from PharmaGo) */
+export const secureStorage = {
+  async getItem(key: string): Promise<string | null> {
+    try {
+      const raw = await SecureStore.getItemAsync(countKey(key));
+      if (raw) {
+        const count = Number(raw);
+        const parts = await Promise.all(
+          Array.from({ length: count }, (_, i) => SecureStore.getItemAsync(chunkKey(key, i)))
+        );
+        // A missing part means a partial write; treat the whole value as absent
+        return parts.some((p) => p === null) ? null : parts.join('');
+      }
+      return await SecureStore.getItemAsync(key);
+    } catch (error) {
+      console.warn('[AUTH] SecureStore getItem failed, trying fallback:', error);
+      // Fallback to AsyncStorage backup
+      try {
+        return await AsyncStorage.getItem(`${key}.fallback`);
+      } catch {
+        return null;
+      }
+    }
+  },
+
+  async setItem(key: string, value: string): Promise<void> {
+    try {
+      await clearChunks(key);
+      if (value.length <= CHUNK_SIZE) {
+        await SecureStore.setItemAsync(key, value);
+        // Also save to AsyncStorage as backup
+        await AsyncStorage.setItem(`${key}.fallback`, value);
+        return;
+      }
+      await SecureStore.deleteItemAsync(key);
+      const chunks: string[] = [];
+      for (let i = 0; i < value.length; i += CHUNK_SIZE) {
+        chunks.push(value.slice(i, i + CHUNK_SIZE));
+      }
+      await Promise.all(chunks.map((c, i) => SecureStore.setItemAsync(chunkKey(key, i), c)));
+      await SecureStore.setItemAsync(countKey(key), String(chunks.length));
+      // Save complete value to AsyncStorage as backup
+      await AsyncStorage.setItem(`${key}.fallback`, value);
+    } catch (error) {
+      console.warn('[AUTH] SecureStore setItem failed, using AsyncStorage fallback:', error);
+      // Fallback to AsyncStorage only
+      await AsyncStorage.setItem(`${key}.fallback`, value);
+    }
+  },
+
+  async removeItem(key: string): Promise<void> {
+    try {
+      await clearChunks(key);
+      await SecureStore.deleteItemAsync(key);
+    } catch (error) {
+      console.warn('[AUTH] SecureStore removeItem failed:', error);
+    }
+    // Always clear the fallback
+    try {
+      await AsyncStorage.removeItem(`${key}.fallback`);
+    } catch (error) {
+      console.warn('[AUTH] Failed to clear fallback:', error);
+    }
+  },
+};
+
 class AuthService {
   private currentUser: any = null;
   private accessToken: string | null = null;
@@ -25,18 +120,47 @@ class AuthService {
       let accessToken: string | null = null;
       let refreshToken: string | null = null;
 
-      const storedTokens = await SecureStore.getItemAsync('tokens');
+      // Try new prefixed keys first
+      const storedTokens = await secureStorage.getItem(TOKENS_KEY);
       if (storedTokens) {
         try {
           const parsed = JSON.parse(storedTokens);
           accessToken = parsed?.accessToken ?? null;
           refreshToken = parsed?.refreshToken ?? null;
         } catch {
-          // Corrupt blob — fall through to the individual keys below.
+          // Corrupt blob — fall through to individual keys below
         }
       }
 
-      // Older installs only wrote the individual keys, so restore from those too.
+      // Try individual prefixed keys
+      if (!accessToken) accessToken = await secureStorage.getItem(AUTH_TOKEN_KEY);
+      if (!refreshToken) refreshToken = await secureStorage.getItem(REFRESH_TOKEN_KEY);
+
+      // Legacy: try old non-prefixed keys for migration
+      if (!accessToken) {
+        const legacyTokens = await SecureStore.getItemAsync('tokens');
+        if (legacyTokens) {
+          try {
+            const parsed = JSON.parse(legacyTokens);
+            accessToken = parsed?.accessToken ?? null;
+            refreshToken = parsed?.refreshToken ?? null;
+            // Migrate to new storage
+            if (accessToken) {
+              await secureStorage.setItem(TOKENS_KEY, legacyTokens);
+              await secureStorage.setItem(AUTH_TOKEN_KEY, accessToken);
+              if (refreshToken) await secureStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+              // Clear old keys
+              await SecureStore.deleteItemAsync('tokens');
+              await SecureStore.deleteItemAsync('authToken');
+              await SecureStore.deleteItemAsync('refreshToken');
+              console.log('[AUTH] Migrated legacy tokens to new storage');
+            }
+          } catch {
+            // Corrupt legacy data
+          }
+        }
+      }
+
       if (!accessToken) accessToken = await SecureStore.getItemAsync('authToken');
       if (!refreshToken) refreshToken = await SecureStore.getItemAsync('refreshToken');
 
@@ -49,7 +173,7 @@ class AuthService {
         this.currentUser = cachedUser;
       }
     } catch (error) {
-      console.error('Error initializing auth:', error);
+      console.error('[AUTH] Error initializing auth:', error);
     }
   }
 
@@ -67,12 +191,36 @@ class AuthService {
   async signup(payload: any): Promise<any> {
     try {
       const response = await apiService.signup(payload);
+
+      if (!response?.token && response?.user?.id) {
+        const credentials = this.getCredentialsFromSignupPayload(payload);
+        if (credentials?.identifier && credentials.password) {
+          const loginResponse = await apiService.login(credentials.identifier, credentials.password);
+          await this.handleAuthResponse(loginResponse);
+          return response.user;
+        }
+      }
+
       await this.handleAuthResponse(response);
       return response.user;
     } catch (error) {
       console.error('Signup failed:', error);
       throw error;
     }
+  }
+
+  private getCredentialsFromSignupPayload(payload: any): { identifier: string; password: string } | null {
+    const getValue = (key: string): string => {
+      const value = typeof FormData !== 'undefined' && payload instanceof FormData
+        ? (payload as any).get(key)
+        : payload?.[key];
+      return typeof value === 'string' ? value.trim() : '';
+    };
+
+    return {
+      identifier: getValue('email') || getValue('phone') || getValue('phoneNumber') || getValue('phone_number'),
+      password: getValue('password'),
+    };
   }
 
   private async handleAuthResponse(response: any): Promise<void> {
@@ -88,9 +236,12 @@ class AuthService {
   async setTokens(accessToken: string, refreshToken: string): Promise<void> {
     this.accessToken = accessToken;
     this.refreshToken = refreshToken;
-    await SecureStore.setItemAsync('tokens', JSON.stringify({ accessToken, refreshToken }));
-    await SecureStore.setItemAsync('authToken', accessToken);
-    await SecureStore.setItemAsync('refreshToken', refreshToken);
+
+    // Store using the robust chunking storage adapter
+    const tokensJson = JSON.stringify({ accessToken, refreshToken });
+    await secureStorage.setItem(TOKENS_KEY, tokensJson);
+    await secureStorage.setItem(AUTH_TOKEN_KEY, accessToken);
+    await secureStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
 
     // The server is the authority on whether this session is still alive: it
     // answers 401, and the API layer refreshes (or signs the user out) from there.
@@ -101,10 +252,10 @@ class AuthService {
     try {
       const decoded = jwtDecode<TokenPayload>(accessToken);
       console.log(
-        `[AUTH-SERVICE] Session stored (server token exp: ${new Date(decoded.exp * 1000).toISOString()}, local session kept for 2 years)`
+        `[AUTH] Session stored (server token exp: ${new Date(decoded.exp * 1000).toISOString()}, local session kept for 2 years)`
       );
     } catch {
-      console.log('[AUTH-SERVICE] Session stored (opaque token, kept for 2 years)');
+      console.log('[AUTH] Session stored (opaque token, kept for 2 years)');
     }
   }
 
@@ -114,18 +265,18 @@ class AuthService {
       // (push subscriptions, etc.) before clearing local state.
       await apiService.logout();
     } catch (error) {
-      console.warn('⚠️  [AUTH-SERVICE] Server logout failed; proceeding with local cleanup only.', error);
+      console.warn('⚠️  [AUTH] Server logout failed; proceeding with local cleanup only.', error);
     }
 
     // Clear local session data regardless of server call success/failure.
     this.currentUser = null;
     this.accessToken = null;
     this.refreshToken = null;
-    await SecureStore.deleteItemAsync('tokens');
-    await SecureStore.deleteItemAsync('authToken');
-    await SecureStore.deleteItemAsync('refreshToken');
+    await secureStorage.removeItem(TOKENS_KEY);
+    await secureStorage.removeItem(AUTH_TOKEN_KEY);
+    await secureStorage.removeItem(REFRESH_TOKEN_KEY);
     await cacheService.clearUser();
-    console.log('✅ [AUTH-SERVICE] Local user data cleared');
+    console.log('✅ [AUTH] Local user data cleared');
   }
 
   getCurrentUser(): any {

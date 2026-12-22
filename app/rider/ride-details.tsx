@@ -13,7 +13,9 @@ import {
   Pressable,
   Alert,
   Modal,
+  Animated,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useTheme } from '@/context/ThemeContext';
@@ -28,7 +30,7 @@ import { BRAND } from '@/utils/colors';
 import { verticalScale, scale } from 'react-native-size-matters';
 import { fetchMapboxRoute } from '@/utils/mapboxDirections';
 import { geocodeMapboxLocation } from '@/utils/mapboxGeocoding';
-import { exportRideReceipt, saveCapturedRideReceiptImage, shareReceiptFile, shareRideReceipt, RideReceiptFormat } from '@/utils/rideReceipt';
+import { exportRideReceipt, saveCapturedRideReceiptImage, shareReceiptFile, shareRideReceipt, RideReceiptFormat, openFileLocation } from '@/utils/rideReceipt';
 import { RideReceiptExportModal } from '@/components/RideReceiptExportModal';
 import { RideReceiptTemplate } from '@/components/RideReceiptTemplate';
 import { captureRef } from 'react-native-view-shot';
@@ -155,6 +157,17 @@ export default function RideDetailsScreen() {
   const [cancelling, setCancelling] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  // Fade in animation on mount
+  useEffect(() => {
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 300,
+      useNativeDriver: true,
+    }).start();
+  }, []);
 
   // Update current time every second for countdown
   useEffect(() => {
@@ -736,7 +749,14 @@ export default function RideDetailsScreen() {
           ? await shareRideReceipt(rideDetails, 'rider', 'pdf')
           : await exportRideReceipt(rideDetails, 'rider', 'pdf');
         if (action === 'download') {
-          showSuccess('Receipt saved', 'Your PDF ride receipt has been saved on this device.');
+          Alert.alert(
+            'Receipt saved',
+            'Your PDF ride receipt has been saved on this device.',
+            [
+              { text: 'OK', style: 'default' },
+              { text: 'Open File', onPress: () => openFileLocation(uri) },
+            ]
+          );
         }
         console.log('[RideReceipt] Generated:', uri);
         return;
@@ -753,7 +773,14 @@ export default function RideDetailsScreen() {
       if (action === 'share') {
         await shareReceiptFile(finalUri, 'image');
       } else {
-        showSuccess('Receipt image saved', 'Your PNG ride receipt has been saved on this device.');
+        Alert.alert(
+          'Receipt image saved',
+          'Your PNG ride receipt has been saved on this device.',
+          [
+            { text: 'OK', style: 'default' },
+            { text: 'Open File', onPress: () => openFileLocation(finalUri) },
+          ]
+        );
       }
       console.log('[RideReceipt] Generated PNG:', finalUri);
     } catch (error: any) {
@@ -761,331 +788,470 @@ export default function RideDetailsScreen() {
     }
   };
 
-  if (!rideDetails) return <View style={[styles.container, { backgroundColor: theme.colors.background }]}><ActivityIndicator size="large" color={BRAND.primary} style={{marginTop: 50}} /></View>;
+  if (!rideDetails) return <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}><ActivityIndicator size="large" color={BRAND.primary} style={{marginTop: 50}} /></SafeAreaView>;
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-      <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
-      
-      {/* Map Header */}
-      <View style={styles.mapContainer}>
-        <MapboxMap
-          style={styles.map}
-          latitude={pickupCoords?.latitude || 6.5244}
-          longitude={pickupCoords?.longitude || 3.3792}
-          mapStyle="navigation-day"
-          showCompass
-          showScaleBar
-          fitCoordinates={routeFitCoordinates}
-          routeCoordinates={routeCoordinates}
-          zoom={12}
-        >
-          {pickupCoords && (
-            <MapboxMarker
-              id="pickup"
-              coordinate={[pickupCoords.longitude, pickupCoords.latitude]}
-              title="Pickup"
-              color={BRAND.primary}
-            />
-          )}
-          {destCoords && (
-            <MapboxMarker
-              id="destination"
-              coordinate={[destCoords.longitude, destCoords.latitude]}
-              title="Destination"
-              color={isLight ? 'black' : 'white'}
-            />
-          )}
-          {riderCurrentLocation ? (
-            <MapboxMarker id="rider-current" coordinate={riderCurrentLocation} title="Your live location" color="#2563EB" />
-          ) : null}
-          {driverCurrentLocation ? (
-            <MapboxMarker id="driver-current" coordinate={driverCurrentLocation} title="Driver live location" color="#10B981" />
-          ) : null}
-        </MapboxMap>
-        <TouchableOpacity onPress={() => setShowFullMap(true)} style={styles.fullMapBtn}>
-          <MaterialCommunityIcons name="fullscreen" size={18} color="#000" />
-          <Text style={styles.fullMapBtnText}>Full Map</Text>
-        </TouchableOpacity>
+    <>
+      <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]} edges={['top']}>
+        <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
         
-        <TouchableOpacity onPress={() => router.back()} style={[styles.backBtn, { backgroundColor: theme.colors.surface, top: Math.max(insets.top, verticalScale(12)) + verticalScale(8), left: scale(16) }]}>
-          <MaterialCommunityIcons name="arrow-left" size={24} color={theme.colors.textPrimary} />
-        </TouchableOpacity>
-        <View style={[styles.statusTag, { backgroundColor: theme.colors.surface, top: Math.max(insets.top, verticalScale(12)) + verticalScale(8) + 52, right: scale(16) }]}>
-          <View style={[styles.statusDot, { backgroundColor: rideDetails.status === 'completed' ? '#10B981' : BRAND.primary }]} />
-          <Text style={[styles.statusText, { color: theme.colors.textPrimary }]}>{rideDetails.status.toUpperCase()}</Text>
+        {/* Map Header */}
+        <View style={styles.mapContainer}>
+          <MapboxMap
+            style={styles.map}
+            latitude={pickupCoords?.latitude || 6.5244}
+            longitude={pickupCoords?.longitude || 3.3792}
+            mapStyle={isLight ? 'light' : 'dark'}
+            showCompass
+            showScaleBar
+            fitCoordinates={routeFitCoordinates}
+            routeCoordinates={routeCoordinates}
+            zoom={12}
+          >
+            {pickupCoords && (
+              <MapboxMarker
+                id="pickup"
+                coordinate={[pickupCoords.longitude, pickupCoords.latitude]}
+                title="Pickup"
+                color={BRAND.primary}
+              />
+            )}
+            {destCoords && (
+              <MapboxMarker
+                id="destination"
+                coordinate={[destCoords.longitude, destCoords.latitude]}
+                title="Destination"
+                color={isLight ? 'black' : 'white'}
+              />
+            )}
+            {riderCurrentLocation ? (
+              <MapboxMarker id="rider-current" coordinate={riderCurrentLocation} title="Your live location" color="#2563EB" />
+            ) : null}
+            {driverCurrentLocation ? (
+              <MapboxMarker id="driver-current" coordinate={driverCurrentLocation} title="Driver live location" color="#10B981" />
+            ) : null}
+          </MapboxMap>
+          
+          {/* Fade overlay at bottom of map - gradient fade */}
+          <LinearGradient
+            colors={['transparent', 'rgba(12, 9, 8, 0.6)', '#0C0908']}
+            style={styles.mapFadeOverlay}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+          />
+          
+          <TouchableOpacity onPress={() => setShowFullMap(true)} style={styles.fullMapBtn}>
+            <MaterialCommunityIcons name="fullscreen" size={16} color="#FAF6F1" />
+            <Text style={styles.fullMapBtnText}>Full Map</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity onPress={() => router.back()} style={[styles.backBtn, { backgroundColor: 'rgba(23, 17, 13, 0.8)', top: insets.top + verticalScale(12), left: scale(16) }]}>
+            <MaterialCommunityIcons name="arrow-left" size={22} color="#FAF6F1" />
+          </TouchableOpacity>
+          
+          {/* Share Icon */}
+          <TouchableOpacity onPress={() => setShowShareModal(true)} style={[styles.shareBtn, { backgroundColor: '#FF9100', top: insets.top + verticalScale(12), right: scale(16) }]}>
+            <MaterialCommunityIcons name="share-variant" size={20} color="#190E02" />
+          </TouchableOpacity>
         </View>
-      </View>
 
-      <ScrollView 
-        style={styles.content} 
-        contentContainerStyle={{ paddingBottom: 80 }}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.receiptActions}>
-          <TouchableOpacity onPress={() => openReceiptModal('share')} style={[styles.receiptBtn, { backgroundColor: BRAND.primary }]}>
-            <MaterialCommunityIcons name="share-variant" size={18} color="#000" />
-            <Text style={styles.receiptBtnText}>Share</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => openReceiptModal('download')} style={[styles.receiptBtn, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]}>
-            <MaterialCommunityIcons name="download" size={18} color={theme.colors.textPrimary} />
-            <Text style={[styles.receiptBtnText, { color: theme.colors.textPrimary }]}>Download</Text>
-          </TouchableOpacity>
-        </View>
-        
-        {/* Driver Card */}
-        {(driverDetails || rideDetails.drivers) ? (
-          <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-            <View style={styles.driverRow}>
-              <View style={styles.driverImageContainer}>
-                <Image 
-                  source={{ uri: driverDetails?.avatar_url || rideDetails.drivers?.users?.profile_picture_url || `https://ui-avatars.com/api/?name=${driverDetails?.first_name || rideDetails.drivers?.users?.first_name}&background=FF9101&color=fff` }} 
-                  style={styles.avatar} 
-                />
-                <View style={styles.verifiedBadge}>
-                  <MaterialCommunityIcons name="check-decagram" size={14} color={BRAND.primary} />
+        <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
+          <ScrollView 
+            style={styles.content} 
+            contentContainerStyle={{ paddingBottom: 100 }}
+            showsVerticalScrollIndicator={false}
+          >
+          {/* Header Row */}
+          <View style={styles.headerRow}>
+            <View>
+              <Text style={styles.rideDetailsTitle}>Ride details</Text>
+              <View style={styles.dateRow}>
+                <MaterialCommunityIcons name="calendar" size={12} color="#A79B90" />
+                <Text style={styles.rideDetailsDate}>
+                  {new Date(rideDetails.created_at).toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'})}, {new Date(rideDetails.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                </Text>
+              </View>
+            </View>
+            <View style={[styles.statusBadge, { backgroundColor: rideDetails.status === 'completed' ? '#1DBF84' : rideDetails.status === 'cancelled' ? '#FF5C58' : rideDetails.status === 'in_progress' ? '#FF9100' : '#A79B90' }]}>
+              <MaterialCommunityIcons 
+                name={rideDetails.status === 'completed' ? 'check-circle' : rideDetails.status === 'cancelled' ? 'close-circle' : rideDetails.status === 'in_progress' ? 'clock' : 'clock-outline'} 
+                size={12} 
+                color="#fff" 
+              />
+              <Text style={styles.statusBadgeText}>{rideDetails.status.charAt(0).toUpperCase() + rideDetails.status.slice(1)}</Text>
+            </View>
+          </View>
+          
+          {/* Route Card */}
+          <View style={styles.card}>
+            <View style={styles.routeCard}>
+              <View style={styles.routeTimeline}>
+                <View style={[styles.routeDot, { backgroundColor: '#FF9100' }]} />
+                <View style={styles.routeLine} />
+                <View style={[styles.routeSquare, { borderColor: '#FAF6F1', backgroundColor: 'transparent' }]} />
+              </View>
+              <View style={styles.routeAddresses}>
+                <View style={styles.routeAddressBlock}>
+                  <Text style={styles.routeLabel}>Pickup · {new Date(rideDetails.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</Text>
+                  <Text style={styles.routeText} numberOfLines={2}>{rideDetails.pickup_zone?.replace(/\\n/g, ' ')}</Text>
+                </View>
+                <View style={{ height: 12 }} />
+                <View style={styles.routeAddressBlock}>
+                  <Text style={styles.routeLabel}>Dropoff</Text>
+                  <Text style={styles.routeText} numberOfLines={2}>{rideDetails.destination_zone?.replace(/\\n/g, ' ')}</Text>
                 </View>
               </View>
-              <View style={{ flex: 1, paddingHorizontal: 12 }}>
-                <Text style={[styles.driverLabel, { color: theme.colors.textSecondary }]}>Your Driver</Text>
-                <Text style={[styles.driverName, { color: theme.colors.textPrimary }]}>
-                  {driverDetails ? `${driverDetails.first_name} ${driverDetails.last_name}` : `${rideDetails.drivers?.users?.first_name} ${rideDetails.drivers?.users?.last_name}`}
-                </Text>
-                {(driverDetails?.plate_number || rideDetails.drivers?.plate_number) && (
-                  <Text style={[styles.carInfo, { color: theme.colors.textSecondary }]}>
-                    {driverDetails?.vehicle_type || rideDetails.drivers?.vehicle_type || 'Keke'} • {driverDetails?.plate_number || rideDetails.drivers?.plate_number}
+            </View>
+          </View>
+          
+          {/* Stats Card */}
+          <View style={styles.card}>
+            <View style={styles.statsCard}>
+              <View style={styles.statsRowV2}>
+                <View style={styles.statItemV2}>
+                  <View style={[styles.statIconTile, { backgroundColor: 'rgba(255, 145, 0, 0.15)' }]}>
+                    <MaterialCommunityIcons name="map-marker-path" size={18} color="#FF9100" />
+                  </View>
+                  <Text style={styles.statValueV2}>{routeLoading ? '...' : (displayDistanceKm > 0 ? `${displayDistanceKm.toFixed(1)} km` : '-')}</Text>
+                  <Text style={styles.statLabelV2}>Distance</Text>
+                </View>
+                <View style={styles.statsCardDivider} />
+                <View style={styles.statItemV2}>
+                  <View style={[styles.statIconTile, { backgroundColor: 'rgba(255, 145, 0, 0.15)' }]}>
+                    <MaterialCommunityIcons name="clock-outline" size={18} color="#FF9100" />
+                  </View>
+                  <Text style={styles.statValueV2}>
+                    {routeLoading ? '...' : shouldShowEta ? (displayEtaMin > 0 ? `${Math.round(displayEtaMin)} min` : '-') : (displayDurationMin > 0 ? `${Math.round(displayDurationMin)} min` : '-')}
                   </Text>
-                )}
+                  <Text style={styles.statLabelV2}>{shouldShowEta ? 'ETA' : 'Duration'}</Text>
+                </View>
               </View>
-              {(driverDetails?.phone_number || rideDetails.drivers?.users?.phone_number) && (
-                <View style={styles.actionButtons}>
-                  <TouchableOpacity onPress={handleCallDriver} style={styles.callBtn}>
-                    <MaterialCommunityIcons name="phone" size={24} color="#FFF" />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => router.push(`/rider/chat?rideId=${rideDetails.id}`)}
-                    style={[styles.chatBtn, { backgroundColor: theme.colors.primary }]}
-                  >
-                    <MaterialCommunityIcons name="message" size={20} color="#FFF" />
-                  </TouchableOpacity>
+            </View>
+          </View>
+          
+          {/* Driver Card */}
+          <View style={styles.card}>
+              {(driverDetails || rideDetails.drivers) ? (
+                <View style={styles.driverRow}>
+                  <View style={styles.driverImageContainer}>
+                    <Image 
+                      source={{ uri: driverDetails?.avatar_url || rideDetails.drivers?.users?.profile_picture_url || `https://ui-avatars.com/api/?name=${driverDetails?.first_name || rideDetails.drivers?.users?.first_name}&background=FF9101&color=fff` }} 
+                      style={styles.avatar} 
+                    />
+                    <View style={styles.verifiedBadge}>
+                      <MaterialCommunityIcons name="check-decagram" size={12} color={BRAND.primary} />
+                    </View>
+                  </View>
+                  <View style={{ flex: 1, paddingHorizontal: 10 }}>
+                    <Text style={[styles.driverName, { color: '#FAF6F1' }]}>
+                      {driverDetails ? `${driverDetails.first_name} ${driverDetails.last_name}` : `${rideDetails.drivers?.users?.first_name} ${rideDetails.drivers?.users?.last_name}`}
+                    </Text>
+                    {(driverDetails?.plate_number || rideDetails.drivers?.plate_number) && (
+                      <Text style={[styles.carInfo, { color: '#A79B90' }]}>
+                        {driverDetails?.vehicle_type || rideDetails.drivers?.vehicle_type || 'Keke'} • {driverDetails?.plate_number || rideDetails.drivers?.plate_number}
+                      </Text>
+                    )}
+                  </View>
+                  {(driverDetails?.phone_number || rideDetails.drivers?.users?.phone_number) && (
+                    <View style={styles.actionButtons}>
+                      <TouchableOpacity onPress={handleCallDriver} style={styles.iconBtn}>
+                        <MaterialCommunityIcons name="phone" size={18} color="#FAF6F1" />
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => router.push(`/rider/chat?rideId=${rideDetails.id}`)}
+                        style={styles.iconBtn}
+                      >
+                        <MaterialCommunityIcons name="message" size={18} color="#FAF6F1" />
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              ) : (
+                <View style={styles.driverNotAssigned}>
+                  <Text style={[styles.driverNotAssignedText, { color: '#FAF6F1' }]}>Driver not assigned yet</Text>
+                  <Text style={[styles.driverNotAssignedNote, { color: '#A79B90' }]}>No driver accepted this ride</Text>
                 </View>
               )}
             </View>
-          </View>
-        ) : (
-          <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, alignItems: 'center', paddingVertical: 24 }]}>
-            <Text style={{color: theme.colors.textSecondary}}>Driver not assigned yet</Text>
-          </View>
-        )}
-
-        {/* Route Info */}
-        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>TRIP DETAILS</Text>
-          <View style={styles.routeContainer}>
-            <View style={styles.timeline}>
-               <View style={[styles.dot, { backgroundColor: BRAND.primary }]} />
-               <View style={[styles.line, { backgroundColor: theme.colors.border }]} />
-               <View style={[styles.square, { borderColor: theme.colors.textPrimary }]} />
-            </View>
-            <View style={styles.addresses}>
-               <View style={styles.addressBlock}>
-                 <Text style={[styles.addressLabel, { color: theme.colors.textSecondary }]}>Pickup</Text>
-                 <Text style={[styles.addressText, { color: theme.colors.textPrimary }]}>{rideDetails.pickup_zone}</Text>
-                 <Text style={[styles.timeText, { color: theme.colors.textTertiary }]}>
-                    {new Date(rideDetails.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                 </Text>
-               </View>
-               <View style={{ height: 24 }} />
-               <View style={styles.addressBlock}>
-                 <Text style={[styles.addressLabel, { color: theme.colors.textSecondary }]}>Dropoff</Text>
-                 <Text style={[styles.addressText, { color: theme.colors.textPrimary }]}>{rideDetails.destination_zone}</Text>
-               </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Trip Stats */}
-        <View style={styles.statsRow}>
-          <View style={[styles.statItem, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-            <MaterialCommunityIcons name="map-marker-distance" size={20} color={BRAND.primary} style={{marginBottom: 4}} />
-            <Text style={[styles.statValue, { color: theme.colors.textPrimary }]}>{routeLoading ? 'Calculating...' : (displayDistanceKm ? `${displayDistanceKm.toFixed(1)} km` : '-')}</Text>
-            <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>Distance</Text>
-          </View>
-          <View style={[styles.statItem, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-            <MaterialCommunityIcons name="clock-outline" size={20} color={BRAND.primary} style={{marginBottom: 4}} />
-            <Text style={[styles.statValue, { color: theme.colors.textPrimary }]}>
-              {routeLoading ? 'Calculating...' : shouldShowEta ? (displayEtaMin ? `${Math.round(displayEtaMin)} min` : '-') : (displayDurationMin ? `${Math.round(displayDurationMin)} min` : '-')}
-            </Text>
-            <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>{shouldShowEta ? 'ETA' : 'Duration'}</Text>
-          </View>
-        </View>
-
-        {/* Fare Breakdown */}
-        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary }]}>PAYMENT</Text>
           
-          {/* <View style={styles.row}>
-            <Text style={[styles.rowLabel, { color: theme.colors.textSecondary }]}>Ride Fare</Text>
-            <Text style={[styles.rowValue, { color: theme.colors.textPrimary }]}>₦{formatCurrency(rideDetails.fare_amount)}</Text>
-          </View> */}
-          
-          {/* {rideDetails.platform_fee && (
-            <View style={styles.row}>
-              <Text style={[styles.rowLabel, { color: theme.colors.textSecondary }]}>Platform & Booking Fee</Text>
-              <Text style={[styles.rowValue, { color: theme.colors.textPrimary }]}>₦{formatCurrency(rideDetails.platform_fee)}</Text>
-            </View>
-          )} */}
-          
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
-          
-          <View style={styles.row}>
-            <View>
-              <Text style={[styles.totalLabel, { color: theme.colors.textPrimary }]}>Total Amount</Text>
-              <View style={[styles.paymentMethod, { backgroundColor: theme.colors.inputBackground }]}>
-                 <MaterialCommunityIcons name={rideDetails.payment_method === 'cash' ? 'cash' : 'wallet'} size={14} color={theme.colors.textSecondary} />
-                 <Text style={[styles.methodText, { color: theme.colors.textSecondary }]}>{rideDetails.payment_method || 'Wallet'}</Text>
+          {/* Payment Card */}
+          <View style={styles.card}>
+            <View style={styles.amountRow}>
+              <View>
+                <Text style={styles.amountLabel}>Total amount</Text>
+                <View style={[styles.paymentMethodBadge, { backgroundColor: '#211913' }]}>
+                   <MaterialCommunityIcons name={rideDetails.payment_method === 'cash' ? 'cash' : 'wallet'} size={12} color="#A79B90" />
+                   <Text style={styles.paymentMethodText}>{rideDetails.payment_method || 'Wallet'}</Text>
+                </View>
               </View>
+              <Text style={styles.amountValue}>
+                ₦{formatCurrency(rideDetails.fare_amount)}
+              </Text>
             </View>
-            <Text style={[styles.totalValue, { color: BRAND.primary }]}>
-              ₦{formatCurrency(rideDetails.fare_amount)}
-            </Text>
           </View>
-        </View>
 
-        {/* Cancellation Button - Only show if ride is cancellable */}
-        {cancelStatus !== 'not_allowed' && (
-          <TouchableOpacity
-            onPress={handleCancelRide}
-            disabled={cancelling}
-            style={{
-              paddingVertical: 14,
-              borderRadius: 12,
-              backgroundColor: theme.colors.surface,
-              alignItems: 'center',
-              borderWidth: 1.5,
-              borderColor: cancelStatus === 'free' ? theme.colors.border : '#ef4444',
-              flexDirection: 'row',
-              justifyContent: 'center',
-              gap: 8,
-              marginTop: 12,
-            }}
-          >
-            {cancelling ? (
-              <ActivityIndicator size="small" color="#ef4444" />
-            ) : (
-              <MaterialCommunityIcons
-                name="close-circle-outline"
-                size={18}
-                color={cancelStatus === 'free' ? theme.colors.textPrimary : '#ef4444'}
-              />
-            )}
-            <Text
+          {/* Cancellation Button - Only show if ride is cancellable */}
+          {cancelStatus !== 'not_allowed' && (
+            <TouchableOpacity
+              onPress={handleCancelRide}
+              disabled={cancelling}
               style={{
-                fontSize: 15,
-                fontWeight: '700',
-                color: cancelStatus === 'free' ? theme.colors.textPrimary : '#ef4444',
+                paddingVertical: 14,
+                borderRadius: 12,
+                backgroundColor: theme.colors.surface,
+                alignItems: 'center',
+                borderWidth: 1.5,
+                borderColor: cancelStatus === 'free' ? theme.colors.border : '#ef4444',
+                flexDirection: 'row',
+                justifyContent: 'center',
+                gap: 8,
+                marginTop: 12,
               }}
             >
-              {cancelling
-                ? 'Cancelling…'
-                : cancelStatus === 'free'
-                ? 'Cancel Ride (Free)'
-                : `Cancel Ride — ${cancellationPenaltyPercent}% fee`}
-            </Text>
-          </TouchableOpacity>
-        )}
+              {cancelling ? (
+                <ActivityIndicator size="small" color="#ef4444" />
+              ) : (
+                <MaterialCommunityIcons
+                  name="close-circle-outline"
+                  size={18}
+                  color={cancelStatus === 'free' ? theme.colors.textPrimary : '#ef4444'}
+                />
+              )}
+              <Text
+                style={{
+                  fontSize: 15,
+                  fontWeight: '700',
+                  color: cancelStatus === 'free' ? theme.colors.textPrimary : '#ef4444',
+                }}
+              >
+                {cancelling
+                  ? 'Cancelling…'
+                  : cancelStatus === 'free'
+                  ? 'Cancel Ride (Free)'
+                  : `Cancel Ride — ${cancellationPenaltyPercent}% fee`}
+              </Text>
+            </TouchableOpacity>
+          )}
 
-        {/* Cancellation Notice */}
-        {cancelStatus !== 'not_allowed' && (
-          <View
-            style={{
-              marginTop: 10,
-              borderRadius: 12,
-              backgroundColor: cancelStatus === 'free' ? '#f0fdf4' : '#fef2f2',
-              borderWidth: 1,
-              borderColor: cancelStatus === 'free' ? '#bbf7d0' : '#fecaca',
-              padding: 12,
-              flexDirection: 'row',
-              gap: 10,
-              alignItems: 'flex-start',
-            }}
-          >
-            <MaterialCommunityIcons
-              name={cancelStatus === 'free' ? 'clock-outline' : 'alert-circle'}
-              size={18}
-              color={cancelStatus === 'free' ? '#16a34a' : '#ef4444'}
-            />
-            <Text style={{ color: cancelStatus === 'free' ? '#15803d' : '#b91c1c', fontSize: 12, flex: 1, lineHeight: 17 }}>
-              {cancellationDecision.code === 'free_before_accept'
-                ? 'Free cancellation available while waiting for driver'
-                : cancelStatus === 'free' && cancellationCountdown !== null
-                  ? `Free cancellation window: ${Math.floor(cancellationCountdown / 60)}:${(cancellationCountdown % 60).toString().padStart(2, '0')} remaining`
-                  : cancelStatus === 'penalty'
-                    ? `Free cancellation window closed. Cancelling now adds a ₦${cancellationFeeAmount.toLocaleString()} (${cancellationPenaltyPercent}%) fee to your next ride`
-                    : 'Free cancellation window active'}
-            </Text>
-          </View>
-        )}
+          {/* Cancellation Notice */}
+          {cancelStatus !== 'not_allowed' && (
+            <View
+              style={{
+                marginTop: 10,
+                borderRadius: 12,
+                backgroundColor: cancelStatus === 'free' ? '#f0fdf4' : '#fef2f2',
+                borderWidth: 1,
+                borderColor: cancelStatus === 'free' ? '#bbf7d0' : '#fecaca',
+                padding: 12,
+                flexDirection: 'row',
+                gap: 10,
+                alignItems: 'flex-start',
+              }}
+            >
+              <MaterialCommunityIcons
+                name={cancelStatus === 'free' ? 'clock-outline' : 'alert-circle'}
+                size={18}
+                color={cancelStatus === 'free' ? '#16a34a' : '#ef4444'}
+              />
+              <Text style={{ color: cancelStatus === 'free' ? '#15803d' : '#b91c1c', fontSize: 12, flex: 1, lineHeight: 17 }}>
+                {cancellationDecision.code === 'free_before_accept'
+                  ? 'Free cancellation available while waiting for driver'
+                  : cancelStatus === 'free' && cancellationCountdown !== null
+                    ? `Free cancellation window: ${Math.floor(cancellationCountdown / 60)}:${(cancellationCountdown % 60).toString().padStart(2, '0')} remaining`
+                    : cancelStatus === 'penalty'
+                      ? `Free cancellation window closed. Cancelling now adds a ₦${cancellationFeeAmount.toLocaleString()} (${cancellationPenaltyPercent}%) fee to your next ride`
+                      : 'Free cancellation window active'}
+              </Text>
+            </View>
+          )}
 
-        {/* Pending cancellation fine carried into the next booking */}
-        {pendingPenalty > 0 && (
-          <View
-            style={{
-              marginTop: 10,
-              borderRadius: 12,
-              backgroundColor: '#fef2f2',
-              borderWidth: 1,
-              borderColor: '#fecaca',
-              padding: 12,
-              flexDirection: 'row',
-              gap: 10,
-              alignItems: 'flex-start',
-            }}
-          >
-            <MaterialCommunityIcons name="cash-remove" size={18} color="#b91c1c" />
-            <Text style={{ color: '#b91c1c', fontSize: 12, flex: 1, lineHeight: 17 }}>
-              ₦{pendingPenalty.toLocaleString()} in cancellation fees will be added to your next ride fare.
-            </Text>
-          </View>
-        )}
+          {/* Pending cancellation fine carried into the next booking */}
+          {pendingPenalty > 0 && (
+            <View
+              style={{
+                marginTop: 10,
+                borderRadius: 12,
+                backgroundColor: '#fef2f2',
+                borderWidth: 1,
+                borderColor: '#fecaca',
+                padding: 12,
+                flexDirection: 'row',
+                gap: 10,
+                alignItems: 'flex-start',
+              }}
+            >
+              <MaterialCommunityIcons name="cash-remove" size={18} color="#b91c1c" />
+              <Text style={{ color: '#b91c1c', fontSize: 12, flex: 1, lineHeight: 17 }}>
+                ₦{pendingPenalty.toLocaleString()} in cancellation fees will be added to your next ride fare.
+              </Text>
+            </View>
+          )}
 
-        {/* Rating */}
-        {rideDetails.status === 'completed' && (
-          <View style={[styles.completedRatingCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-            <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary, marginBottom: 8 }]}>RATE YOUR EXPERIENCE</Text>
-            {Number(rideDetails.rating || 0) > 0 ? (
-              <>
-                <View style={styles.starRow}>
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <MaterialCommunityIcons
-                      key={star}
-                      name={star <= Number(rideDetails.rating || 0) ? 'star' : 'star-outline'}
-                      size={32}
-                      color="#F59E0B"
-                    />
-                  ))}
+          {/* Rating */}
+          {rideDetails.status === 'completed' && (
+            <View style={[styles.completedRatingCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+              <Text style={[styles.sectionTitle, { color: theme.colors.textSecondary, marginBottom: 8 }]}>RATE YOUR EXPERIENCE</Text>
+              {Number(rideDetails.rating || 0) > 0 ? (
+                <>
+                  <View style={styles.starRow}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <MaterialCommunityIcons
+                        key={star}
+                        name={star <= Number(rideDetails.rating || 0) ? 'star' : 'star-outline'}
+                        size={32}
+                        color="#F59E0B"
+                      />
+                    ))}
+                  </View>
+                  <Text style={[styles.ratingSubmittedText, { color: theme.colors.textSecondary }]}>
+                    You already submitted {Number(rideDetails.rating || 0)} star{Number(rideDetails.rating || 0) > 1 ? 's' : ''} for this ride.
+                  </Text>
+                  <TouchableOpacity onPress={handleGoToRatingScreen} style={[styles.rateBtn, styles.rateBtnDisabled]}>
+                    <Text style={styles.rateBtnText}>Rating Submitted</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <>
+                  <Text style={[styles.ratingPendingText, { color: theme.colors.textSecondary }]}>
+                    You have not rated this ride yet. Tap below to continue to the rating screen.
+                  </Text>
+                  <TouchableOpacity onPress={handleGoToRatingScreen} style={styles.rateBtn}>
+                    <Text style={styles.rateBtnText}>Go To Rating Screen</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          )}
+
+          {/* Sticky Action Bar for Active Rides */}
+          {rideDetails.status !== 'completed' && rideDetails.status !== 'cancelled' && cancelStatus !== 'not_allowed' && (
+            <View style={styles.stickyActionBar}>
+              <TouchableOpacity
+                onPress={handleCancelRide}
+                disabled={cancelling}
+                style={[styles.actionBarButton, { backgroundColor: cancelStatus === 'free' ? theme.colors.surface : '#FF5C58', borderColor: cancelStatus === 'free' ? theme.colors.border : '#FF5C58' }]}
+              >
+                {cancelling ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <MaterialCommunityIcons name="close-circle-outline" size={18} color={cancelStatus === 'free' ? theme.colors.textPrimary : '#fff'} />
+                    <Text style={[styles.actionBarButtonText, { color: cancelStatus === 'free' ? theme.colors.textPrimary : '#fff' }]}>
+                      {cancelling
+                        ? 'Cancelling…'
+                        : cancelStatus === 'free'
+                        ? 'Cancel Ride (Free)'
+                        : `Cancel Ride — ${cancellationPenaltyPercent}% fee`}
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+
+        </ScrollView>
+        </Animated.View>
+      </SafeAreaView>
+
+      {/* Share Modal - Using React Native Modal for full-screen overlay */}
+      <Modal
+        visible={showShareModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowShareModal(false)}
+      >
+        <TouchableOpacity 
+          style={styles.shareModalOverlayContent}
+          activeOpacity={1}
+          onPress={() => setShowShareModal(false)}
+        >
+          <SafeAreaView edges={['bottom']} style={styles.shareModalSafeArea}>
+            <TouchableOpacity 
+              activeOpacity={1}
+              onPress={(e) => e.stopPropagation()}
+              style={styles.shareModalContainer}
+            >
+              <View style={[styles.shareModalContent, { backgroundColor: theme.colors.surface }]}>
+                <TouchableOpacity 
+                  activeOpacity={1}
+                  onPress={() => setShowShareModal(false)}
+                >
+                  <View style={styles.dragHandle} />
+                </TouchableOpacity>
+                
+                {/* Header */}
+                <View style={styles.shareModalHeader}>
+                  <Text style={[styles.shareModalTitle, { color: theme.colors.textPrimary }]}>Share ride</Text>
+                  <TouchableOpacity onPress={() => setShowShareModal(false)} style={styles.shareModalCloseBtn}>
+                    <MaterialCommunityIcons name="close" size={20} color={theme.colors.textSecondary} />
+                  </TouchableOpacity>
                 </View>
-                <Text style={[styles.ratingSubmittedText, { color: theme.colors.textSecondary }]}>
-                  You already submitted {Number(rideDetails.rating || 0)} star{Number(rideDetails.rating || 0) > 1 ? 's' : ''} for this ride.
-                </Text>
-                <TouchableOpacity onPress={handleGoToRatingScreen} style={[styles.rateBtn, styles.rateBtnDisabled]}>
-                  <Text style={styles.rateBtnText}>Rating Submitted</Text>
-                </TouchableOpacity>
-              </>
-            ) : (
-              <>
-                <Text style={[styles.ratingPendingText, { color: theme.colors.textSecondary }]}>
-                  You have not rated this ride yet. Tap below to continue to the rating screen.
-                </Text>
-                <TouchableOpacity onPress={handleGoToRatingScreen} style={styles.rateBtn}>
-                  <Text style={styles.rateBtnText}>Go To Rating Screen</Text>
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
-        )}
 
-      </ScrollView>
+                {/* Route Card */}
+                <View style={[styles.shareModalRouteCard, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
+                  <View style={styles.shareModalRouteItem}>
+                    <View style={[styles.shareModalRouteDot, { backgroundColor: '#FF9100' }]} />
+                    <View style={styles.shareModalRouteTextContainer}>
+                      <Text style={[styles.shareModalRouteLabel, { color: theme.colors.textSecondary }]}>Pickup</Text>
+                      <Text style={[styles.shareModalRouteText, { color: theme.colors.textPrimary }]} numberOfLines={2}>
+                        {rideDetails.pickup_zone?.replace(/\\n/g, ' ')}
+                      </Text>
+                    </View>
+                  </View>
+                  
+                  <View style={styles.shareModalRouteDivider}>
+                    <View style={[styles.shareModalRouteLine, { backgroundColor: theme.colors.border }]} />
+                    <MaterialCommunityIcons name="arrow-down" size={16} color={theme.colors.textSecondary} />
+                  </View>
+                  
+                  <View style={styles.shareModalRouteItem}>
+                    <View style={[styles.shareModalRouteDot, { backgroundColor: 'transparent', borderColor: theme.colors.textSecondary, borderWidth: 2 }]} />
+                    <View style={styles.shareModalRouteTextContainer}>
+                      <Text style={[styles.shareModalRouteLabel, { color: theme.colors.textSecondary }]}>Destination</Text>
+                      <Text style={[styles.shareModalRouteText, { color: theme.colors.textPrimary }]} numberOfLines={2}>
+                        {rideDetails.destination_zone?.replace(/\\n/g, ' ')}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.shareModalPriceDivider, { backgroundColor: theme.colors.border }]} />
+
+                  <View style={styles.shareModalPriceRow}>
+                    <Text style={[styles.shareModalPriceLabel, { color: theme.colors.textSecondary }]}>Total fare</Text>
+                    <Text style={[styles.shareModalPriceText, { color: '#FF9100' }]}>
+                      ₦{formatCurrency(rideDetails.fare_amount)}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Action Buttons */}
+                <TouchableOpacity 
+                  style={[styles.shareActionBtn, styles.shareActionBtnPrimary]}
+                  onPress={() => {
+                    setShowShareModal(false);
+                    openReceiptModal('share');
+                  }}
+                >
+                  <MaterialCommunityIcons name="share-variant" size={20} color="#190E02" />
+                  <Text style={styles.shareActionBtnText}>Share ride details</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={[styles.shareActionBtn, styles.shareActionBtnSecondary, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}
+                  onPress={() => {
+                    setShowShareModal(false);
+                    openReceiptModal('download');
+                  }}
+                >
+                  <MaterialCommunityIcons name="download" size={20} color={theme.colors.textPrimary} />
+                  <Text style={[styles.shareActionBtnText, { color: theme.colors.textPrimary }]}>Download receipt</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </SafeAreaView>
+        </TouchableOpacity>
+      </Modal>
+      
       {/* Driver No-Show Modal */}
       <Modal
         visible={showDriverNoShowModal}
@@ -1162,92 +1328,149 @@ export default function RideDetailsScreen() {
           <RideReceiptTemplate ride={rideDetails} audience="rider" />
         </View>
       </View>
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  mapContainer: { height: 320, width: '100%', position: 'relative' },
+  container: { flex: 1, width: '100%', height: '100%' },
+  mapContainer: { height: 270, width: '100%', position: 'relative' },
   map: { ...StyleSheet.absoluteFillObject },
-  headerOverlay: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, position: 'absolute', top: 0, left: 0, right: 0 },
-  backBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, elevation: 4, position: 'absolute', top: scale(16), left: scale(16), zIndex: 10 },
-  statusTag: { paddingHorizontal: scale(14), paddingVertical: verticalScale(8), borderRadius: scale(30), flexDirection: 'row', alignItems: 'center', gap: scale(8), shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, elevation: 4, position: 'absolute', zIndex: 10 },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
-  statusText: { fontSize: 12, fontWeight: '700' },
-  fullMapBtn: { position: 'absolute', right: 16, bottom: 16, zIndex: 20, backgroundColor: '#FFF', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 6, elevation: 4 },
-  fullMapBtnText: { fontSize: 12, fontWeight: '800', color: '#000' },
-  content: { flex: 1, padding: 20, marginTop: -40, borderTopLeftRadius: 30, borderTopRightRadius: 30, marginBottom: 66 },
-  card: { padding: 20, borderRadius: 20, borderWidth: 1, marginBottom: 16, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.03, elevation: 2 },
+  mapFadeOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: 80,
+  },
+  headerOverlay: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 18, position: 'absolute', top: 0, left: 0, right: 0 },
+  backBtn: { width: 40, height: 40, borderRadius: 14, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(23, 17, 13, 0.8)', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, elevation: 4, position: 'absolute', top: scale(16), left: scale(16), zIndex: 10 },
+  shareBtn: { width: 40, height: 40, borderRadius: 14, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FF9100', shadowColor: '#FF9100', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, elevation: 4, position: 'absolute', zIndex: 10 },
+  statusTag: { paddingHorizontal: scale(14), paddingVertical: verticalScale(8), borderRadius: scale(20), flexDirection: 'row', alignItems: 'center', gap: scale(6), shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, elevation: 4, position: 'absolute', zIndex: 10 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusText: { fontSize: 11, fontWeight: '800', color: '#fff' },
+  fullMapBtn: { position: 'absolute', right: scale(16), bottom: scale(16), zIndex: 20, backgroundColor: 'rgba(23, 17, 13, 0.8)', borderRadius: scale(14), paddingHorizontal: scale(12), paddingVertical: scale(8), flexDirection: 'row', alignItems: 'center', gap: scale(6), elevation: 4 },
+  fullMapBtnText: { fontSize: 11, fontWeight: '700', color: '#FAF6F1' },
+  content: { flex: 1, width: '100%', padding: 16, marginTop: -20, marginBottom: 80, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#0C0908' },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11, width: '100%' },
+  card: { width: '100%', padding: 14, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#17110D', marginBottom: 11, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.03, elevation: 2 },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },
+  statusBadgeText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  rideDetailsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  rideDetailsTitle: { fontSize: 20, fontWeight: '700', color: '#FAF6F1' },
+  rideDetailsDate: { fontSize: 11.5, fontWeight: '500', color: '#A79B90' },
+  statusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  statusLabel: { fontSize: 11, fontWeight: '600' },
+  locationRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12 },
+  locationIconContainer: { width: 28, height: 28, borderRadius: 11, backgroundColor: 'rgba(255, 145, 0, 0.15)', justifyContent: 'center', alignItems: 'center', marginRight: 10 },
+  locationLabel: { fontSize: 12.5, fontWeight: '500', marginBottom: 2, color: '#A79B90' },
+  locationText: { fontSize: 12.5, fontWeight: '500', marginBottom: 2, lineHeight: 18, color: '#FAF6F1' },
+  locationTime: { fontSize: 11 },
+  metricsRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
+  metricItem: { flex: 1 },
+  metricLabel: { fontSize: 11, fontWeight: '600', color: '#A79B90' },
+  metricValue: { fontSize: 14, fontWeight: '700', color: '#FAF6F1' },
+  driverStatusRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  driverStatusLabel: { fontSize: 11, fontWeight: '600' },
+  driverStatusText: { fontSize: 12, fontWeight: '600' },
+  driverStatusNote: { fontSize: 10, marginBottom: 12 },
+  amountRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', width: '100%' },
+  amountLabel: { fontSize: 11, fontWeight: '600', marginBottom: 4, color: '#A79B90' },
+  amountValue: { fontSize: 18, fontWeight: '800', color: '#FF9100' },
+  paymentMethodBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: '#211913' },
+  paymentMethodText: { fontSize: 10, fontWeight: '600', textTransform: 'uppercase', color: '#A79B90' },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  routeCard: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 11, width: '100%' },
+  routeTimeline: { alignItems: 'center', marginRight: 12, paddingTop: 4 },
+  routeDot: { width: 10, height: 10, borderRadius: 5 },
+  routeLine: { width: 2, flex: 1, marginVertical: 4, backgroundColor: 'rgba(255,255,255,0.1)' },
+  routeSquare: { width: 10, height: 10, borderWidth: 2, borderRadius: 2 },
+  routeAddresses: { flex: 1 },
+  routeAddressBlock: { marginBottom: 8 },
+  routeLabel: { fontSize: 12.5, fontWeight: '500', marginBottom: 2, color: '#A79B90' },
+  routeText: { fontSize: 12.5, fontWeight: '500', lineHeight: 18, color: '#FAF6F1' },
+  statsCard: { flexDirection: 'row', marginBottom: 11, width: '100%' },
+  statsCardDivider: { width: 1, marginHorizontal: 16, backgroundColor: 'rgba(255,255,255,0.06)' },
+  statItem: { flex: 1, paddingHorizontal: 12 },
+  statItemV2: { flex: 1, alignItems: 'center', paddingVertical: 8 },
+  statIconTile: { width: 42, height: 42, borderRadius: 11, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  statLabel: { fontSize: 11, fontWeight: '600', color: '#A79B90' },
+  statLabelV2: { fontSize: 11, fontWeight: '600', color: '#A79B90' },
+  statValue: { fontSize: 14, fontWeight: '700', color: '#FAF6F1' },
+  statValueV2: { fontSize: 14, fontWeight: '700', color: '#FAF6F1' },
+  statsRowV2: { flexDirection: 'row', alignItems: 'center', width: '100%' },
+  driverNotAssigned: { alignItems: 'center', paddingVertical: 8 },
+  driverNotAssignedText: { fontSize: 14, fontWeight: '600', marginBottom: 4, color: '#FAF6F1' },
+  driverNotAssignedNote: { fontSize: 11, color: '#A79B90' },
+  iconBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#FF9100', justifyContent: 'center', alignItems: 'center' },
+  driverRow: { flexDirection: 'row', alignItems: 'center', width: '100%' },
+  driverImageContainer: { position: 'relative' },
+  avatar: { width: 44, height: 44, borderRadius: 22 },
+  verifiedBadge: { position: 'absolute', bottom: 0, right: 0, width: 16, height: 16, borderRadius: 8, backgroundColor: '#0C0908', justifyContent: 'center', alignItems: 'center' },
+  driverName: { fontSize: 14, fontWeight: '700', color: '#FAF6F1' },
+  carInfo: { fontSize: 11, color: '#A79B90', marginTop: 2 },
+  actionButtons: { flexDirection: 'row', gap: 8 },
+  // Share modal styles
+  shareModalOverlayContent: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
+  shareModalSafeArea: { width: '100%', justifyContent: 'flex-end' },
+  shareModalContainer: { width: '100%' },
+  shareModalContent: { width: '100%', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingBottom: 34 },
+  shareModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  shareModalTitle: { fontSize: 22, fontWeight: '700' },
+  shareModalCloseBtn: { width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)' },
+  
+  // Route card
+  shareModalRouteCard: { borderRadius: 16, padding: 16, marginBottom: 20, borderWidth: 1 },
+  shareModalRouteItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  shareModalRouteDot: { width: 12, height: 12, borderRadius: 6, marginTop: 3 },
+  shareModalRouteTextContainer: { flex: 1 },
+  shareModalRouteLabel: { fontSize: 11, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 },
+  shareModalRouteText: { fontSize: 14, lineHeight: 20 },
+  shareModalRouteDivider: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 12, paddingLeft: 5 },
+  shareModalRouteLine: { width: 2, height: 20 },
+  shareModalPriceDivider: { height: 1, marginVertical: 12 },
+  shareModalPriceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  shareModalPriceLabel: { fontSize: 13, fontWeight: '500' },
+  shareModalPriceText: { fontSize: 18, fontWeight: '700' },
+  
+  // Action buttons
+  shareActionBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 16, borderRadius: 14, marginBottom: 12 },
+  shareActionBtnPrimary: { backgroundColor: '#FF9100' },
+  shareActionBtnSecondary: { borderWidth: 1 },
+  shareActionBtnText: { fontSize: 15, fontWeight: '600', color: '#190E02' },
+  shareActionBtnTextSecondary: {},
+  
+  dragHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)', alignSelf: 'center', marginBottom: 20 },
+  stickyActionBar: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, paddingBottom: 80, backgroundColor: '#0C0908' },
+  actionBarButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, borderRadius: 14, borderWidth: 1.5 },
+  actionBarButtonText: { fontSize: 14, fontWeight: '700' },
+  // Legacy styles
   completedRatingCard: {
-    padding: 20,
-    borderRadius: 20,
+    padding: 16,
+    borderRadius: 16,
     borderWidth: 1,
-    marginBottom: scale(28),
-    paddingBottom: scale(24),
+    marginBottom: scale(20),
+    paddingBottom: scale(16),
     shadowColor: '#000',
     shadowOffset: {width: 0, height: 2},
     shadowOpacity: 0.03,
     elevation: 2,
   },
-  driverRow: { flexDirection: 'row', alignItems: 'center' },
-  driverImageContainer: { position: 'relative' },
-  avatar: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#eee' },
-  verifiedBadge: { position: 'absolute', bottom: 0, right: 0, backgroundColor: '#FFF', borderRadius: 10 },
-  driverLabel: { fontSize: 10, textTransform: 'uppercase', fontWeight: '700', marginBottom: 2 },
-  driverName: { fontSize: 18, fontWeight: '700', marginBottom: 2 },
-  carInfo: { fontSize: 13 },
-  callBtn: { width: 50, height: 50, borderRadius: 25, backgroundColor: BRAND.primary, justifyContent: 'center', alignItems: 'center', shadowColor: BRAND.primary, shadowOffset: {width:0, height:4}, shadowOpacity: 0.3, elevation: 5 },
-  actionButtons: { flexDirection: 'row', gap: 12 },
-  chatBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: {width:0, height:2}, shadowOpacity: 0.2, elevation: 3 },
-  sectionTitle: { fontSize: 11, fontWeight: '700', marginBottom: 16, letterSpacing: 0.5 },
-  routeContainer: { flexDirection: 'row' },
-  timeline: { alignItems: 'center', marginRight: 16, paddingTop: 6 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  line: { width: 2, flex: 1, marginVertical: 4 },
-  square: { width: 10, height: 10, borderWidth: 2 },
-  addresses: { flex: 1 },
-  addressBlock: { justifyContent: 'center' },
-  addressLabel: { fontSize: 11, marginBottom: 2 },
-  addressText: { fontSize: 15, fontWeight: '600' },
+  sectionTitle: { fontSize: 10, fontWeight: '700', marginBottom: 12, letterSpacing: 0.5 },
+  starRow: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginVertical: 6 },
+  ratingSubmittedText: { textAlign: 'center', fontSize: 12, marginBottom: 6 },
+  ratingPendingText: { textAlign: 'center', fontSize: 12, marginBottom: 10 },
+  rateBtn: { backgroundColor: BRAND.primary, padding: 14, borderRadius: 14, alignItems: 'center', marginTop: 10 },
+  rateBtnDisabled: { opacity: 0.75 },
+  rateBtnText: { color: '#000', fontWeight: '700', fontSize: 14 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   modalContent: { width: '100%', maxWidth: 400, borderRadius: 20, padding: 24, borderWidth: 1, alignItems: 'center' },
-  modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12, textAlign: 'center' },
-  modalText: { fontSize: 14, lineHeight: 20, marginBottom: 24, textAlign: 'center' },
-  modalButtons: { flexDirection: 'row', gap: 12, width: '100%' },
-  modalButton: { flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center' },
+  modalTitle: { fontSize: 16, fontWeight: '700', marginBottom: 10, textAlign: 'center' },
+  modalText: { fontSize: 13, lineHeight: 18, marginBottom: 20, textAlign: 'center' },
+  modalButtons: { flexDirection: 'row', gap: 10, width: '100%' },
+  modalButton: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
   modalButtonPrimary: {},
   modalButtonSecondary: { borderWidth: 1 },
-  modalButtonText: { fontSize: 14, fontWeight: '700', color: '#fff' },
-  timeText: { fontSize: 11, marginTop: 2 },
-  statsRow: { flexDirection: 'row', gap: 12, marginBottom: 16 },
-  statItem: { flex: 1, padding: 16, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  statLabel: { fontSize: 11 },
-  statValue: { fontSize: 16, fontWeight: '700' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10, alignItems: 'center' },
-  rowLabel: { fontSize: 14 },
-  rowValue: { fontSize: 14, fontWeight: '600' },
-  divider: { height: 1, marginVertical: 12 },
-  totalLabel: { fontSize: 12, fontWeight: '600', marginBottom: 4 },
-  totalValue: { fontSize: 24, fontWeight: '800' },
-  paymentMethod: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  methodText: { fontSize: 11, fontWeight: '600', textTransform: 'uppercase' },
-  starRow: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginVertical: 8 },
-  ratingSubmittedText: { textAlign: 'center', fontSize: 13, marginBottom: 8 },
-  ratingPendingText: { textAlign: 'center', fontSize: 13, marginBottom: 12 },
-  rateBtn: { backgroundColor: BRAND.primary, padding: 16, borderRadius: 16, alignItems: 'center', marginTop: 12 },
-  rateBtnDisabled: { opacity: 0.75 },
-  rateBtnText: { color: '#000', fontWeight: '700', fontSize: 16 },
-  receiptActions: { flexDirection: 'row', gap: 12, marginBottom: 16 },
-  receiptBtn: { flex: 1, minHeight: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
-  receiptBtnText: { color: '#000', fontWeight: '800', fontSize: 14 },
+  modalButtonText: { fontSize: 13, fontWeight: '700', color: '#fff' },
   hiddenReceipt: { position: 'absolute', left: -1200, top: 0, opacity: 1 },
 });
-
-const mapDarkStyle = [
-  { "elementType": "geometry", "stylers": [{ "color": "#242f3e" }] },
-  { "elementType": "labels.text.stroke", "stylers": [{ "color": "#242f3e" }] },
-  { "elementType": "labels.text.fill", "stylers": [{ "color": "#746855" }] },
-  { "featureType": "road", "elementType": "geometry", "stylers": [{ "color": "#38414e" }] },
-  { "featureType": "road", "elementType": "geometry.stroke", "stylers": [{ "color": "#212a37" }] },
-];

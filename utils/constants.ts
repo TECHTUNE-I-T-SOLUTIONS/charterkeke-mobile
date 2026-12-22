@@ -13,9 +13,10 @@ const getApiUrl = (): string => {
     console.log('Using API URL from env:', normalized);
     return normalized;
   }
-  const hostedApiUrl = 'https://charterkeke.vercel.app/api';
-  console.log('Using hosted API URL:', hostedApiUrl);
-  return hostedApiUrl;
+  // Try the primary production URL first
+  const primaryApiUrl = 'https://www.charterkeke.com/api';
+  console.log('Using primary API URL:', primaryApiUrl);
+  return primaryApiUrl;
 };
 
 export const API_CONFIG = {

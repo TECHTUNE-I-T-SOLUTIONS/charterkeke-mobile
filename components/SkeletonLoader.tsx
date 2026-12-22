@@ -18,7 +18,7 @@ export const SkeletonLoader: React.FC<SkeletonLoaderProps> = ({
   const animatedValue = React.useRef(new Animated.Value(0)).current;
 
   React.useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(animatedValue, {
           toValue: 1,
@@ -31,7 +31,9 @@ export const SkeletonLoader: React.FC<SkeletonLoaderProps> = ({
           useNativeDriver: false,
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, [animatedValue]);
 
   const opacity = animatedValue.interpolate({

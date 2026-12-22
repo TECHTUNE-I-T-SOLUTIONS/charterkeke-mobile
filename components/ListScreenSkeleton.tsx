@@ -11,7 +11,7 @@ export function ListScreenSkeleton({ itemCount = 3 }: { itemCount?: number }) {
   const pulseAnim = React.useRef(new Animated.Value(0.3)).current;
 
   React.useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1,
@@ -24,7 +24,9 @@ export function ListScreenSkeleton({ itemCount = 3 }: { itemCount?: number }) {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, []);
 
   return (
@@ -128,7 +130,7 @@ export function BalanceCardSkeleton() {
   const pulseAnim = React.useRef(new Animated.Value(0.3)).current;
 
   React.useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1,
@@ -141,7 +143,9 @@ export function BalanceCardSkeleton() {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, []);
 
   return (

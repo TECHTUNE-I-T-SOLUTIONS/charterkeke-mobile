@@ -1,87 +1,28 @@
 import React from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
-import { COLORS } from '@/utils/colors';
+import { View, Text, StyleSheet } from 'react-native';
+import { getColors } from '@/constants/design';
+import { SPACING } from '@/constants/design';
 
 interface EmptyStateProps {
-  icon?: string;
   title: string;
-  description?: string;
-  actionTitle?: string;
-  onAction?: () => void;
+  subtitle?: string;
   isDark?: boolean;
 }
 
-const EmptyState = ({
-  icon = '📭',
-  title,
-  description,
-  actionTitle,
-  onAction,
-  isDark = false,
-}: EmptyStateProps) => {
-  const colors = isDark ? COLORS.dark : COLORS.light;
-
+const EmptyState: React.FC<EmptyStateProps> = ({ title, subtitle, isDark = false }) => {
+  const colors = getColors(isDark);
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        paddingHorizontal: 40,
-      }}
-    >
-      <Text style={{ fontSize: 64, marginBottom: 16 }}>{icon}</Text>
-
-      <Text
-        style={{
-          fontSize: 18,
-          fontWeight: 'bold',
-          color: colors.text,
-          marginBottom: 8,
-          textAlign: 'center',
-        }}
-      >
-        {title}
-      </Text>
-
-      {description && (
-        <Text
-          style={{
-            fontSize: 13,
-            color: colors.textSecondary,
-            textAlign: 'center',
-            marginBottom: 16,
-            lineHeight: 20,
-          }}
-        >
-          {description}
-        </Text>
-      )}
-
-      {actionTitle && onAction && (
-        <TouchableOpacity
-          onPress={onAction}
-          style={{
-            marginTop: 8,
-            paddingHorizontal: 20,
-            paddingVertical: 10,
-            backgroundColor: colors.primary,
-            borderRadius: 8,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 14,
-              fontWeight: '600',
-              color: '#ffffff',
-            }}
-          >
-            {actionTitle}
-          </Text>
-        </TouchableOpacity>
-      )}
+    <View style={styles.container}>
+      <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+      {subtitle ? <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text> : null}
     </View>
   );
 };
+
+const styles = StyleSheet.create({
+  container: { padding: SPACING.xxl, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 16, fontWeight: '600', marginBottom: SPACING.xs },
+  subtitle: { fontSize: 13, textAlign: 'center' },
+});
 
 export default EmptyState;

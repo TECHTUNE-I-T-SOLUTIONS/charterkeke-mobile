@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, ViewStyle, StyleSheet } from 'react-native';
+import { View, ViewStyle, StyleSheet, TouchableOpacity } from 'react-native';
 import { COLORS } from '@utils/colors';
 
 interface CardProps {
@@ -13,32 +13,32 @@ interface CardProps {
 const Card: React.FC<CardProps> = ({ children, style, isDark = false, pressable, onPress }) => {
   const colors = isDark ? COLORS.dark : COLORS.light;
 
+  const Wrapper = pressable ? TouchableOpacity : View;
+
   return (
-    <View
+    <Wrapper
+      onPress={onPress}
+      activeOpacity={pressable ? 0.85 : 1}
       style={[
         styles.card,
         {
           backgroundColor: colors.card,
-          borderColor: colors.border,
+          borderColor: (colors as any).cardBorder ?? colors.border,
           borderWidth: 1,
         },
         style,
       ]}
     >
       {children}
-    </View>
+    </Wrapper>
   );
 };
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 10,
+    borderRadius: 20,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 3,
+    padding: 13,
   },
 });
 

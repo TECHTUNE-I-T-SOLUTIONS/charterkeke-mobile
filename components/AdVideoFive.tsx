@@ -48,7 +48,7 @@ export function AdVideoFive({ onBookNowPress, onSkip }: AdVideoFiveProps = {}) {
     ]).start();
 
     // Floating animations for elements
-    Animated.loop(
+    const float1 = Animated.loop(
       Animated.sequence([
         Animated.timing(floatAnim1, {
           toValue: -20,
@@ -61,9 +61,10 @@ export function AdVideoFive({ onBookNowPress, onSkip }: AdVideoFiveProps = {}) {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    float1.start();
 
-    Animated.loop(
+    const float2 = Animated.loop(
       Animated.sequence([
         Animated.timing(floatAnim2, {
           toValue: 20,
@@ -76,7 +77,12 @@ export function AdVideoFive({ onBookNowPress, onSkip }: AdVideoFiveProps = {}) {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    float2.start();
+    return () => {
+      float1.stop();
+      float2.stop();
+    };
   }, [fadeAnim, slideAnim, floatAnim1, floatAnim2, scaleAnim]);
 
   const handleDismiss = async () => {

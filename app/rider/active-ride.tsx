@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Modal,
   Image,
+  Linking,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -28,6 +29,7 @@ import { COLORS } from '@/utils/colors';
 import { fetchMapboxRoute } from '@/utils/mapboxDirections';
 import { apiService } from '@/services/api';
 import { supabaseService } from '@/services/supabase';
+import { parseUtcDate } from '@/utils/formatting';
 import {
   CANCELLATION_PENALTY_PERCENT,
   cancelRide,
@@ -70,6 +72,7 @@ interface ActiveRide {
     phone?: string;
   };
   driver_id?: string;
+  metadata?: Record<string, any>;
 }
 
 export default function ActiveRideScreen() {
@@ -180,20 +183,17 @@ export default function ActiveRideScreen() {
     };
   }, [activeRide?.id, activeRideStatus]);
 
-  // ─── Driver arrival check logic (15-minute window) ───────────────────────────
-  const startDriverArrivalCheck = (rideId: string) => {
-    // Clear any existing timer
-    if (driverArrivalCheckTimer.current) {
-      clearInterval(driverArrivalCheckTimer.current);
+  // ─── Driver arrival check logic (15-20 minute window) ───────────────────────────
+  useEffect(() => {
+    if (!isAccepted || !activeRide?.id) {
+      if (driverArrivalCheckTimer.current) {
+        clearInterval(driverArrivalCheckTimer.current);
+        driverArrivalCheckTimer.current = null;
+      }
+      return;
     }
 
-    let elapsedMinutes = 0;
-    const CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
-
-    driverArrivalCheckTimer.current = setInterval(() => {
-      elapsedMinutes += 5;
-
-      // Check if ride status has changed to "arrived" or "in_progress"
+    const checkArrival = () => {
       const currentStatus = String(activeRide?.status || '').toLowerCase();
       if (currentStatus === 'arrived' || currentStatus === 'in_progress' || currentStatus === 'completed' || currentStatus === 'cancelled') {
         if (driverArrivalCheckTimer.current) {
@@ -203,61 +203,53 @@ export default function ActiveRideScreen() {
         return;
       }
 
-      // At 15 minutes, show the modal
+      const acceptedAt = parseUtcDate(activeRide.accepted_at || driverAcceptedAt);
+      if (!acceptedAt) return;
+
+      const elapsedMinutes = (Date.now() - acceptedAt) / (60 * 1000);
       if (elapsedMinutes >= 15) {
-        if (driverArrivalCheckTimer.current) {
-          clearInterval(driverArrivalCheckTimer.current);
-          driverArrivalCheckTimer.current = null;
-        }
         setShowDriverNoShowModal(true);
       }
-    }, CHECK_INTERVAL_MS);
-  };
+    };
 
-  const handleDriverNoShowResponse = async (driverCommunicated: boolean) => {
+    checkArrival();
+    driverArrivalCheckTimer.current = setInterval(checkArrival, 60000); // check every minute
+
+    return () => {
+      if (driverArrivalCheckTimer.current) {
+        clearInterval(driverArrivalCheckTimer.current);
+        driverArrivalCheckTimer.current = null;
+      }
+    };
+  }, [isAccepted, activeRide?.id, activeRide?.accepted_at, activeRide?.status, driverAcceptedAt]);
+
+  const handleDriverNoShowResponse = async (action: 'call' | 'support' | 'dismiss') => {
     const currentRideId = activeRide?.id || rideId;
     if (!currentRideId) return;
 
-    setShowDriverNoShowModal(false);
+    if (action === 'dismiss') {
+      setShowDriverNoShowModal(false);
+      return;
+    }
 
-    if (!driverCommunicated) {
-      // Driver didn't communicate - revert ride to dispatched and penalize driver
-      try {
-        await apiService.post(`/rides/${currentRideId}/revert-to-dispatched`, {
-          reason: 'Driver failed to arrive within 15 minutes without communication',
+    if (action === 'call') {
+      const phone = activeRide?.driver?.phone || (activeRide?.driver as any)?.users?.phone_number;
+      if (phone) {
+        Linking.openURL(`tel:${phone}`).catch(() => {
+          Alert.alert('Phone Call', `Driver Phone: ${phone}`);
         });
-        Alert.alert('Ride Re-dispatched', 'Your ride has been sent to other drivers. The previous driver has been penalized.');
-        fetchActiveRide();
-      } catch (error) {
-        Alert.alert('Error', 'Failed to re-dispatch ride. Please contact support.');
+      } else {
+        Alert.alert('Contact Driver', 'Driver phone number is not available.');
       }
-    } else {
-      // Driver communicated - rider cancels without penalty
-      try {
-        await apiService.post(`/rides/${currentRideId}/cancel`, {
-          reason: 'Driver communicated but rider cancelled',
-          waiver: true, // Waive cancellation fee
-        });
-        Alert.alert('Ride Cancelled', 'Your ride has been cancelled without any fee.');
-        router.replace('/rider/rides-history');
-      } catch (error) {
-        Alert.alert('Error', 'Failed to cancel ride. Please contact support.');
-      }
+      return;
+    }
+
+    if (action === 'support') {
+      setShowDriverNoShowModal(false);
+      router.push('/rider/help-and-support');
+      return;
     }
   };
-
-  // Start arrival check when ride status changes to accepted
-  useEffect(() => {
-    if (isAccepted && activeRide?.id && !driverAcceptedAt) {
-      setDriverAcceptedAt(new Date().toISOString());
-      startDriverArrivalCheck(activeRide.id);
-    }
-    // Clear timer if ride is no longer accepted
-    if (!isAccepted && driverArrivalCheckTimer.current) {
-      clearInterval(driverArrivalCheckTimer.current);
-      driverArrivalCheckTimer.current = null;
-    }
-  }, [isAccepted, activeRide?.id]);
 
   useEffect(() => {
     fetchActiveRide();
@@ -429,6 +421,12 @@ export default function ActiveRideScreen() {
               { text: 'Book Again', onPress: () => router.replace('/rider/booking') },
             ]);
           }
+        } else if (
+          updatedRide?.metadata?.driver_confirmed_en_route_at &&
+          prev?.metadata?.driver_confirmed_en_route_at !== updatedRide?.metadata?.driver_confirmed_en_route_at
+        ) {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          Alert.alert('Driver En Route 🛺', 'Your driver confirmed they are actively on their way to your pickup location!');
         }
         return next;
       });
@@ -1317,33 +1315,33 @@ export default function ActiveRideScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.modalIconContainer}>
-              <MaterialCommunityIcons name="clock-alert" size={56} color={colors.primary} />
+              <MaterialCommunityIcons name="clock-alert-outline" size={52} color={colors.primary} />
             </View>
-            <Text style={[styles.modalTitle, { color: colors.text }]}>Driver Not Arrived</Text>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Driver Taking Longer Than Expected? 🛺</Text>
             <Text style={[styles.modalText, { color: colors.textSecondary }]}>
-              It has been 15 minutes since your driver accepted the ride. Did the driver communicate with you about any delays?
+              It has been over 15 minutes since your driver accepted the ride, but they haven't arrived at your pickup location yet.
             </Text>
             <View style={styles.modalButtons}>
               <TouchableOpacity
                 style={[styles.modalButton, styles.modalButtonPrimary, { backgroundColor: colors.primary }]}
-                onPress={() => handleDriverNoShowResponse(true)}
+                onPress={() => handleDriverNoShowResponse('call')}
               >
-                <MaterialCommunityIcons name="check-circle" size={20} color="#FFF" />
-                <Text style={styles.modalButtonText}>Yes, Driver Communicated</Text>
+                <MaterialCommunityIcons name="phone" size={20} color="#000" />
+                <Text style={[styles.modalButtonText, { color: '#000', fontWeight: '700' }]}>Call Driver</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalButton, styles.modalButtonSecondary, { backgroundColor: colors.background, borderColor: colors.border }]}
-                onPress={() => handleDriverNoShowResponse(false)}
+                onPress={() => handleDriverNoShowResponse('support')}
               >
-                <MaterialCommunityIcons name="alert-circle" size={20} color={colors.text} />
-                <Text style={[styles.modalButtonText, { color: colors.text }]}>No, No Communication</Text>
+                <MaterialCommunityIcons name="headset" size={20} color={colors.text} />
+                <Text style={[styles.modalButtonText, { color: colors.text, fontWeight: '700' }]}>Contact Support</Text>
               </TouchableOpacity>
             </View>
             <TouchableOpacity
               style={styles.modalCancelButton}
-              onPress={() => setShowDriverNoShowModal(false)}
+              onPress={() => handleDriverNoShowResponse('dismiss')}
             >
-              <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>Cancel</Text>
+              <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>Wait a bit longer</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1470,12 +1468,12 @@ export default function ActiveRideScreen() {
 
 const styles = StyleSheet.create({
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  modalContent: { width: '100%', maxWidth: 400, borderRadius: 20, padding: 24, borderWidth: 1, alignItems: 'center' },
-  modalIconContainer: { width: 80, height: 80, borderRadius: 40, backgroundColor: 'rgba(245, 130, 11, 0.1)', justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
-  modalTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12, textAlign: 'center' },
-  modalText: { fontSize: 14, lineHeight: 20, marginBottom: 24, textAlign: 'center' },
+  modalContent: { width: '100%', maxWidth: 400, borderRadius: 24, padding: 18, borderWidth: 1, alignItems: 'center' },
+  modalIconContainer: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(245, 130, 11, 0.1)', justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
+  modalTitle: { fontSize: 16, fontWeight: '700', marginBottom: 10, textAlign: 'center' },
+  modalText: { fontSize: 13, lineHeight: 18, marginBottom: 18, textAlign: 'center' },
   modalButtons: { flexDirection: 'row', gap: 12, width: '100%', marginBottom: 12 },
-  modalButton: { flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  modalButton: { flex: 1, paddingVertical: 12, borderRadius: 14, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 },
   modalButtonPrimary: {},
   modalButtonSecondary: { borderWidth: 1 },
   modalButtonText: { fontSize: 14, fontWeight: '700', color: '#fff' },

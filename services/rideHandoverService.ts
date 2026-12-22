@@ -1,4 +1,5 @@
 import { apiService } from '@/services/api';
+import { parseUtcDate } from '@/utils/formatting';
 
 /**
  * Ride handover ("drop this ride, let another driver take it").
@@ -49,9 +50,8 @@ function messageOf(error: any, fallback: string) {
 
 /** Seconds left in the handover window, from the ride's acceptance time. */
 export function handoverSecondsRemaining(acceptedAt?: string | null): number {
-  if (!acceptedAt) return 0;
-  const accepted = new Date(acceptedAt).getTime();
-  if (!Number.isFinite(accepted)) return 0;
+  const accepted = parseUtcDate(acceptedAt);
+  if (!accepted) return 0;
   return Math.max(0, Math.floor((accepted + HANDOVER_WINDOW_MS - Date.now()) / 1000));
 }
 
@@ -65,7 +65,7 @@ export function formatHandoverCountdown(seconds: number): string {
 /** Ask for this ride to be handed to another driver. */
 export async function requestHandover(rideId: string, reason: string): Promise<HandoverResult> {
   try {
-    const response = await apiService.post<any>(`/driver/rides/${rideId}/drop-request`, { reason });
+    const response = await apiService.post<any>('/driver/defer-ride', { rideId, reason });
     return {
       success: true,
       message: response?.message || 'Handover requested. Nearby drivers have been notified.',

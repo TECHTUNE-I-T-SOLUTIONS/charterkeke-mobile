@@ -12,6 +12,7 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -556,6 +557,9 @@ export default function SupportChatScreen({ category }: SupportChatScreenProps) 
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
+      
+      {/* Fixed Header */}
       <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
           <MaterialCommunityIcons name="arrow-left" size={24} color={theme.colors.textPrimary} />
@@ -566,24 +570,15 @@ export default function SupportChatScreen({ category }: SupportChatScreenProps) 
             {supportTyping ? 'Dapo is typing...' : activeTicket && !isCreatingNewTicket ? `Ticket: ${activeTicket.subject}` : 'Create a new support request'}
           </Text>
         </View>
-        <TouchableOpacity
-          onPress={() => {
-            setIsCreatingNewTicket(false);
-            setActiveTicket((current) => current || tickets[0] || null);
-          }}
-          style={[styles.newTicketBtn, { backgroundColor: theme.colors.primary }]}
-          activeOpacity={0.85}
-        >
-          <MaterialCommunityIcons name="chat-outline" size={16} color="#000" />
-          <Text style={styles.newTicketText}>{activeTicket ? 'Support chat' : 'Start chat'}</Text>
-        </TouchableOpacity>
       </View>
 
+      {/* Main Content Area */}
       <KeyboardAvoidingView
-        style={styles.chatShell}
+        style={styles.mainContent}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
+        {/* Scrollable Messages */}
         <View style={styles.threadPane}>
           {activeTicket && !isCreatingNewTicket ? (
             <View style={styles.statusWrap}>
@@ -617,7 +612,7 @@ export default function SupportChatScreen({ category }: SupportChatScreenProps) 
               data={messages}
               renderItem={renderMessage}
               keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.messagesContainer}
+              contentContainerStyle={[styles.messagesContainer, { paddingBottom: 16 }]}
               onContentSizeChange={() => messageListRef.current?.scrollToEnd({ animated: true })}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -640,42 +635,44 @@ export default function SupportChatScreen({ category }: SupportChatScreenProps) 
           )}
         </View>
 
-        <View style={styles.composerWrap}>
-        {attachment ? (
-          <View style={[styles.attachmentBar, { borderTopColor: theme.colors.border }]}> 
-            <MaterialCommunityIcons name="image" size={18} color={theme.colors.textSecondary} />
-            <Text style={{ color: theme.colors.textSecondary, flex: 1 }} numberOfLines={1}>
-              {attachment.fileName || 'Selected image'}
-            </Text>
-            <TouchableOpacity onPress={() => setAttachment(null)}>
-              <MaterialCommunityIcons name="close" size={18} color={theme.colors.textSecondary} />
+        {/* Input Composer - Fixed at Bottom */}
+        <View style={[styles.composerWrap, { borderTopColor: theme.colors.border }]}>
+          {attachment ? (
+            <View style={[styles.attachmentBar, { borderTopColor: theme.colors.border }]}> 
+              <MaterialCommunityIcons name="image" size={18} color={theme.colors.textSecondary} />
+              <Text style={{ color: theme.colors.textSecondary, flex: 1 }} numberOfLines={1}>
+                {attachment.fileName || 'Selected image'}
+              </Text>
+              <TouchableOpacity onPress={() => setAttachment(null)}>
+                <MaterialCommunityIcons name="close" size={18} color={theme.colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          <View style={[styles.inputRow, { backgroundColor: theme.colors.background }]}> 
+            <TouchableOpacity onPress={pickAttachment} style={styles.attachBtn}>
+              <MaterialCommunityIcons name="paperclip" size={22} color={theme.colors.textSecondary} />
+            </TouchableOpacity>
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              placeholder="Type your message..."
+              placeholderTextColor={theme.colors.textSecondary}
+              style={[styles.input, { color: theme.colors.textPrimary, backgroundColor: theme.colors.inputBackground }]}
+              multiline
+            />
+            <TouchableOpacity
+              onPress={() => { void sendMessage(); }}
+              disabled={sending || (!text.trim() && !attachment)}
+              style={[styles.sendBtn, { backgroundColor: theme.colors.primary, opacity: sending || (!text.trim() && !attachment) ? 0.45 : 1 }]}
+            >
+              <MaterialCommunityIcons name={sending ? 'send-clock' : 'send'} size={18} color="#000" />
             </TouchableOpacity>
           </View>
-        ) : null}
-
-        <View style={[styles.inputRow, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.background }]}> 
-          <TouchableOpacity onPress={pickAttachment} style={styles.attachBtn}>
-            <MaterialCommunityIcons name="paperclip" size={22} color={theme.colors.textSecondary} />
-          </TouchableOpacity>
-          <TextInput
-            value={text}
-            onChangeText={setText}
-            placeholder="Type your message..."
-            placeholderTextColor={theme.colors.textSecondary}
-            style={[styles.input, { color: theme.colors.textPrimary, backgroundColor: theme.colors.inputBackground }]}
-            multiline
-          />
-          <TouchableOpacity
-            onPress={() => { void sendMessage(); }}
-            disabled={sending || (!text.trim() && !attachment)}
-            style={[styles.sendBtn, { backgroundColor: theme.colors.primary, opacity: sending || (!text.trim() && !attachment) ? 0.45 : 1 }]}
-          >
-            <MaterialCommunityIcons name={sending ? 'send-clock' : 'send'} size={18} color="#000" />
-          </TouchableOpacity>
-        </View>
         </View>
       </KeyboardAvoidingView>
 
+      {/* Modals */}
       <Modal visible={confirmVisible} transparent animationType="fade" onRequestClose={() => setConfirmVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { backgroundColor: theme.colors.card }]}> 
@@ -742,29 +739,24 @@ export default function SupportChatScreen({ category }: SupportChatScreenProps) 
                   <MaterialCommunityIcons name="plus" size={18} color={theme.colors.primary} />
                 )}
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.drawerTicketTitle, { color: theme.colors.textPrimary }]}>
-                  {creatingTicket ? 'Creating ticket...' : 'Create new ticket'}
-                </Text>
-                <Text style={[styles.drawerTicketMeta, { color: theme.colors.textSecondary }]}>
-                  {creatingTicket ? 'Please wait' : 'Start a fresh support thread'}
-                </Text>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.drawerTicketTitle, { color: theme.colors.textPrimary }]}>Create New Ticket</Text>
+                <Text style={[styles.drawerTicketMeta, { color: theme.colors.textSecondary }]}>Start a new support request</Text>
               </View>
             </TouchableOpacity>
 
             <FlatList
               data={tickets}
               keyExtractor={(item) => item.id}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.drawerList}
               renderItem={({ item }) => {
-                const selected = activeTicket?.id === item.id && !isCreatingNewTicket;
+                const selected = activeTicket?.id === item.id;
                 return (
                   <TouchableOpacity
                     onPress={() => {
-                      setIsCreatingNewTicket(false);
                       setActiveTicket(item);
+                      setIsCreatingNewTicket(false);
                       setTicketDrawerVisible(false);
+                      loadThread(item.id);
                     }}
                     style={[
                       styles.drawerTicket,
@@ -774,7 +766,7 @@ export default function SupportChatScreen({ category }: SupportChatScreenProps) 
                       },
                     ]}
                   >
-                    <View style={[styles.drawerTicketIcon, { backgroundColor: selected ? theme.colors.primary : `${theme.colors.primary}18` }]}>
+                    <View style={[styles.drawerTicketIcon, { backgroundColor: selected ? theme.colors.primary : `${theme.colors.primary}22` }]}>
                       <MaterialCommunityIcons
                         name={selected ? 'chat-processing' : 'chat-outline'}
                         size={18}
@@ -804,7 +796,7 @@ export default function SupportChatScreen({ category }: SupportChatScreenProps) 
       </Modal>
 
       <Modal visible={!!previewImage} animationType="fade" onRequestClose={() => setPreviewImage(null)}>
-        <SafeAreaView style={styles.imagePreviewScreen}>
+        <View style={styles.imagePreviewScreen}>
           <View style={styles.imagePreviewHeader}>
             <TouchableOpacity onPress={() => setPreviewImage(null)} style={styles.imagePreviewClose}>
               <MaterialCommunityIcons name="close" size={24} color="#fff" />
@@ -816,7 +808,7 @@ export default function SupportChatScreen({ category }: SupportChatScreenProps) 
           {previewImage?.url ? (
             <Image source={{ uri: previewImage.url }} style={styles.imagePreviewFull} resizeMode="contain" />
           ) : null}
-        </SafeAreaView>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -834,15 +826,6 @@ const styles = StyleSheet.create({
   },
   backBtn: { padding: 6 },
   title: { fontSize: 18, fontWeight: '700' },
-  newTicketBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 14,
-  },
-  newTicketText: { color: '#000', fontSize: 12, fontWeight: '800' },
   ticketCountBadge: {
     minWidth: 18,
     height: 18,
@@ -853,9 +836,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
   },
   ticketCountText: { color: '#000', fontSize: 10, fontWeight: '900' },
-  chatShell: { flex: 1, minHeight: 0 },
+  mainContent: { flex: 1 },
   sidebarEmpty: { fontSize: 11, textAlign: 'center', marginTop: 10 },
-  threadPane: { flex: 1, minWidth: 0 },
+  threadPane: { flex: 1 },
   messagesContainer: { padding: 12, paddingBottom: 16 },
   statusWrap: { paddingHorizontal: 16, paddingTop: 10 },
   statusBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },

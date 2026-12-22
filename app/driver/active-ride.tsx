@@ -1,4 +1,9 @@
-import { calculateDistance } from '@/utils/geofencing';
+import {
+  coordinateFromRide,
+  evaluateProximity,
+  formatDistance,
+  usableFix,
+} from '@/utils/proximity';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -12,7 +17,9 @@ import {
   TextInput,
   Alert,
   Modal,
+  Linking,
 } from 'react-native';
+import { parseUtcDate } from '@/utils/formatting';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -174,18 +181,29 @@ export default function DriverActiveRideScreen() {
   const handleArrived = useCallback(async () => {
     if (!rideId) return;
 
-    // Location guard: Verify driver is within 450 meters of the pickup point
-    const driverLat = currentLocation?.latitude;
-    const driverLng = currentLocation?.longitude;
-    const pickupLat = Number(ride?.pickup_latitude ?? ride?.pickupLat ?? (currentRide?.pickupLocation as any)?.latitude);
-    const pickupLng = Number(ride?.pickup_longitude ?? ride?.pickupLng ?? (currentRide?.pickupLocation as any)?.longitude);
+    // Location guard: driver must be at the pickup point (500 m, GPS-aware).
+    // Validated parsing — `Number(null)` is 0, which used to put the pickup in
+    // the Gulf of Guinea and reject every driver.
+    const fix = usableFix(currentLocation);
+    const pickup =
+      coordinateFromRide(ride, 'pickup') ||
+      coordinateFromRide(
+        currentRide?.pickupLocation
+          ? { pickup_location: currentRide.pickupLocation }
+          : null,
+        'pickup'
+      );
 
-    if (driverLat != null && driverLng != null && Number.isFinite(pickupLat) && Number.isFinite(pickupLng)) {
-      const distToPickupKm = calculateDistance(driverLat, driverLng, pickupLat, pickupLng);
-      if (distToPickupKm > 0.45) {
+    if (fix && pickup) {
+      const proximity = evaluateProximity({
+        from: fix.point,
+        to: pickup,
+        accuracyM: fix.accuracyM,
+      });
+      if (!proximity.withinTolerance) {
         Alert.alert(
           'Not at Pickup Location',
-          `You are currently ${distToPickupKm.toFixed(1)} km away from the passenger's pickup location. Please ensure you are near the pickup point before notifying the rider.`,
+          `You are currently ${formatDistance(proximity.distanceM)} away from the passenger's pickup location. Please get within 500 m of the pickup point before notifying the rider.`,
           [{ text: 'OK' }]
         );
         return;
@@ -222,6 +240,70 @@ export default function DriverActiveRideScreen() {
       ]
     );
   }, [router]);
+
+  const [showDriverTardinessModal, setShowDriverTardinessModal] = useState(false);
+
+  // Driver tardiness check (15-20 min window)
+  useEffect(() => {
+    if (rideStatus !== 'accepted' || !ride?.accepted_at) return;
+
+    const acceptedAt = parseUtcDate(ride.accepted_at);
+    if (!acceptedAt) return;
+
+    const checkDriverTardiness = () => {
+      const elapsedMinutes = (Date.now() - acceptedAt) / (60 * 1000);
+      if (elapsedMinutes >= 15 && rideStatus === 'accepted') {
+        setShowDriverTardinessModal(true);
+      }
+    };
+
+    checkDriverTardiness();
+    const timer = setInterval(checkDriverTardiness, 60000); // Check every minute
+    return () => clearInterval(timer);
+  }, [rideStatus, ride?.accepted_at]);
+
+  const handleDriverHandover = async (action: 'call' | 'defer' | 'dismiss') => {
+    if (action === 'dismiss') {
+      setShowDriverTardinessModal(false);
+      try {
+        await apiService.post('/driver/confirm-on-way', { rideId });
+        Alert.alert('Rider Notified 🛺', 'The rider has been notified that you are on your way to their pickup location!');
+      } catch {
+        /* best-effort notification */
+      }
+      return;
+    }
+
+    if (action === 'call') {
+      const phone = ride?.users?.phone_number || (ride?.rider as any)?.phone;
+      if (phone) {
+        Linking.openURL(`tel:${phone}`).catch(() => {
+          Alert.alert('Phone Call', `Rider Phone: ${phone}`);
+        });
+      } else {
+        Alert.alert('Contact Rider', 'Rider phone number is not available.');
+      }
+      return;
+    }
+
+    if (action === 'defer') {
+      setShowDriverTardinessModal(false);
+      setActionLoading(true);
+      try {
+        const result = await requestHandover(rideId, 'Driver delayed / handed over ride');
+        if (result.success) {
+          Alert.alert('Ride Handed Over', result.message || 'Ride has been reassigned to nearby drivers.');
+          router.replace('/driver/rides');
+        } else {
+          Alert.alert('Handover Failed', result.message || 'Failed to hand over ride.');
+        }
+      } catch (err: any) {
+        Alert.alert('Error', err?.message || 'Could not hand over ride.');
+      } finally {
+        setActionLoading(false);
+      }
+    }
+  };
 
   // Tick the handover window down from the ride's acceptance time.
   useEffect(() => {
@@ -786,6 +868,82 @@ export default function DriverActiveRideScreen() {
                   disabled={handoverLoading}
                 />
               </View>
+            </View>
+          </Card>
+        </View>
+      </Modal>
+
+      {/* Driver Tardiness / Deferral Modal */}
+      <Modal
+        visible={showDriverTardinessModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowDriverTardinessModal(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.6)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: scale(20),
+          }}
+        >
+          <Card isDark={isDark} style={{ width: '100%', maxWidth: 360 }}>
+            <View style={{ alignItems: 'center', marginBottom: scale(14) }}>
+              <MaterialCommunityIcons name="clock-alert-outline" size={scale(48)} color={colors.primary} />
+            </View>
+
+            <Text style={{ fontSize: scale(18), fontWeight: 'bold', color: colors.text, textAlign: 'center', marginBottom: scale(8) }}>
+              Running Late for Pickup? 🛺
+            </Text>
+
+            <Text style={{ fontSize: scale(13), color: colors.textSecondary, textAlign: 'center', lineHeight: 18, marginBottom: scale(20) }}>
+              It has been over 15 minutes since you accepted this ride. If you cannot make it, you can assign it to a new driver or contact the rider.
+            </Text>
+
+            <View style={{ gap: scale(10) }}>
+              <TouchableOpacity
+                onPress={() => handleDriverHandover('call')}
+                style={{
+                  paddingVertical: scale(12),
+                  borderRadius: scale(10),
+                  backgroundColor: colors.primary,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ fontSize: scale(14), fontWeight: '700', color: '#000' }}>
+                  Call Rider
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => handleDriverHandover('defer')}
+                style={{
+                  paddingVertical: scale(12),
+                  borderRadius: scale(10),
+                  borderWidth: 1,
+                  borderColor: '#ef4444',
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ fontSize: scale(14), fontWeight: '700', color: '#ef4444' }}>
+                  Assign to New Driver
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => handleDriverHandover('dismiss')}
+                style={{
+                  paddingVertical: scale(10),
+                  alignItems: 'center',
+                  marginTop: scale(4),
+                }}
+              >
+                <Text style={{ fontSize: scale(13), fontWeight: '600', color: colors.textSecondary }}>
+                  On My Way / Keep Ride
+                </Text>
+              </TouchableOpacity>
             </View>
           </Card>
         </View>

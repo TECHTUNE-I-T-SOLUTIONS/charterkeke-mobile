@@ -5,29 +5,33 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Dimensions,
   Alert,
+  StyleSheet,
+  ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useTheme } from '@context/ThemeContext';
-import { useAuth } from '@context/AuthContext';
-import { apiService } from '@services/api';
-import { cacheService } from '@services/cache';
+import { useTheme } from '@/context/ThemeContext';
+import { useAuth } from '@/context/AuthContext';
+import { apiService } from '@/services/api';
+import { cacheService } from '@/services/cache';
 import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
-import Button from '@components/ui/Button';
-import { COLORS } from '@utils/colors';
-
-const { width } = Dimensions.get('window');
-const scale = (size: number) => (width / 375) * size;
+import { COLORS } from '@/utils/colors';
+import { SPACING, RADIUS, TYPE } from '@/constants/design';
 
 export default function EditProfileScreen() {
   const router = useRouter();
-  const { mode } = useTheme();
+  const { theme, mode } = useTheme();
   const { user } = useAuth();
+  const isDark = mode === 'dark';
+  const colors = isDark ? COLORS.dark : COLORS.light;
+  
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -39,8 +43,6 @@ export default function EditProfileScreen() {
     emergencyContact: '',
   });
   const [hasCached, setHasCached] = useState(false);
-
-  const colors = mode === 'dark' ? COLORS.dark : COLORS.light;
 
   useEffect(() => {
     loadDriverDetails();
@@ -85,16 +87,29 @@ export default function EditProfileScreen() {
 
   const handleInputChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
+    if (errors[field]) {
+      setErrors(prev => ({ ...prev, [field]: '' }));
+    }
+  };
+
+  const validateForm = () => {
+    const newErrors: Record<string, string> = {};
+    if (!formData.firstName.trim()) newErrors.firstName = 'First name is required';
+    if (!formData.lastName.trim()) newErrors.lastName = 'Last name is required';
+    if (!formData.phone.trim()) newErrors.phone = 'Phone number is required';
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
   };
 
   const handleSave = async () => {
+    if (!validateForm()) return;
+
     try {
       setSaving(true);
       
       const payload = {
         first_name: formData.firstName,
         last_name: formData.lastName,
-        email: formData.email,
         phone_number: formData.phone,
         guarantor_name: formData.guarantorName,
         guarantor_phone: formData.guarantorPhone,
@@ -102,7 +117,6 @@ export default function EditProfileScreen() {
         emergency_contact: formData.emergencyContact,
       };
 
-      // Call API to update profile
       const response = await apiService.put('/driver/details', payload);
       
       if (response) {
@@ -126,228 +140,284 @@ export default function EditProfileScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <SafeAreaView style={{ flex: 1 }}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 100 }}
+        >
           {/* Header */}
-          <View style={{
-            paddingHorizontal: scale(16),
-            paddingVertical: scale(16),
-            borderBottomWidth: 1,
-            borderBottomColor: colors.border,
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}>
+          <View style={[styles.header, { borderBottomColor: colors.border }]}>
             <TouchableOpacity onPress={() => router.back()}>
-              <MaterialCommunityIcons name="chevron-left" size={scale(24)} color={colors.foreground} />
+              <MaterialCommunityIcons name="arrow-left" size={24} color={colors.primary} />
             </TouchableOpacity>
-            <Text style={{ fontSize: scale(20), fontWeight: 'bold', color: colors.foreground }}>
-              Edit Profile
-            </Text>
-            <View style={{ width: scale(24) }} />
+            <Text style={[styles.headerTitle, { color: colors.text }]}>Edit Profile</Text>
+            <View style={{ width: 24 }} />
           </View>
 
-          {/* Form */}
-          <View style={{ paddingHorizontal: scale(16), paddingVertical: scale(20) }}>
+          {/* Personal Info Section */}
+          <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Personal Info</Text>
+            
             {/* First Name */}
-            <View style={{ marginBottom: scale(16) }}>
-              <Text style={{ fontSize: scale(12), fontWeight: '600', color: colors.foreground, marginBottom: scale(8) }}>
-                First Name
-              </Text>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>First Name</Text>
               <TextInput
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: scale(8),
-                  paddingHorizontal: scale(12),
-                  paddingVertical: scale(12),
-                  fontSize: scale(14),
-                  color: colors.foreground,
-                  backgroundColor: colors.card,
-                }}
-                placeholderTextColor={colors.mutedForeground}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: errors.firstName ? colors.destructive : colors.border,
+                  }
+                ]}
                 placeholder="Enter first name"
+                placeholderTextColor={colors.textSecondary}
                 value={formData.firstName}
                 onChangeText={(value) => handleInputChange('firstName', value)}
               />
+              {errors.firstName && (
+                <Text style={[styles.errorText, { color: colors.destructive }]}>{errors.firstName}</Text>
+              )}
             </View>
 
             {/* Last Name */}
-            <View style={{ marginBottom: scale(16) }}>
-              <Text style={{ fontSize: scale(12), fontWeight: '600', color: colors.foreground, marginBottom: scale(8) }}>
-                Last Name
-              </Text>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Last Name</Text>
               <TextInput
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: scale(8),
-                  paddingHorizontal: scale(12),
-                  paddingVertical: scale(12),
-                  fontSize: scale(14),
-                  color: colors.foreground,
-                  backgroundColor: colors.card,
-                }}
-                placeholderTextColor={colors.mutedForeground}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: errors.lastName ? colors.destructive : colors.border,
+                  }
+                ]}
                 placeholder="Enter last name"
+                placeholderTextColor={colors.textSecondary}
                 value={formData.lastName}
                 onChangeText={(value) => handleInputChange('lastName', value)}
               />
-            </View>
-
-            {/* Email */}
-            <View style={{ marginBottom: scale(16) }}>
-              <Text style={{ fontSize: scale(12), fontWeight: '600', color: colors.foreground, marginBottom: scale(8) }}>
-                Email
-              </Text>
-              <TextInput
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: scale(8),
-                  paddingHorizontal: scale(12),
-                  paddingVertical: scale(12),
-                  fontSize: scale(14),
-                  color: colors.foreground,
-                  backgroundColor: colors.card,
-                }}
-                placeholderTextColor={colors.mutedForeground}
-                placeholder="Enter email"
-                value={formData.email}
-                onChangeText={(value) => handleInputChange('email', value)}
-                editable={false}
-              />
+              {errors.lastName && (
+                <Text style={[styles.errorText, { color: colors.destructive }]}>{errors.lastName}</Text>
+              )}
             </View>
 
             {/* Phone */}
-            <View style={{ marginBottom: scale(16) }}>
-              <Text style={{ fontSize: scale(12), fontWeight: '600', color: colors.foreground, marginBottom: scale(8) }}>
-                Phone Number
-              </Text>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Phone Number</Text>
               <TextInput
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: scale(8),
-                  paddingHorizontal: scale(12),
-                  paddingVertical: scale(12),
-                  fontSize: scale(14),
-                  color: colors.foreground,
-                  backgroundColor: colors.card,
-                }}
-                placeholderTextColor={colors.mutedForeground}
-                placeholder="Enter phone"
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: errors.phone ? colors.destructive : colors.border,
+                  }
+                ]}
+                placeholder="Enter phone number"
+                placeholderTextColor={colors.textSecondary}
                 value={formData.phone}
                 onChangeText={(value) => handleInputChange('phone', value)}
                 keyboardType="phone-pad"
               />
+              {errors.phone && (
+                <Text style={[styles.errorText, { color: colors.destructive }]}>{errors.phone}</Text>
+              )}
             </View>
+          </View>
 
-            {/* Guarantor Details */}
-            <View style={{ marginBottom: scale(16) }}>
-              <Text style={{ fontSize: scale(12), fontWeight: '600', color: colors.foreground, marginBottom: scale(8) }}>
-                Guarantor Name
-              </Text>
+          {/* Guarantor Section */}
+          <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Guarantor Details</Text>
+            
+            {/* Guarantor Name */}
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Guarantor Name</Text>
               <TextInput
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: scale(8),
-                  paddingHorizontal: scale(12),
-                  paddingVertical: scale(12),
-                  fontSize: scale(14),
-                  color: colors.foreground,
-                  backgroundColor: colors.card,
-                }}
-                placeholderTextColor={colors.mutedForeground}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: colors.border,
+                  }
+                ]}
                 placeholder="Enter guarantor name"
+                placeholderTextColor={colors.textSecondary}
                 value={formData.guarantorName}
                 onChangeText={(value) => handleInputChange('guarantorName', value)}
               />
             </View>
 
-            <View style={{ marginBottom: scale(16) }}>
-              <Text style={{ fontSize: scale(12), fontWeight: '600', color: colors.foreground, marginBottom: scale(8) }}>
-                Guarantor Phone
-              </Text>
+            {/* Guarantor Phone */}
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Guarantor Phone</Text>
               <TextInput
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: scale(8),
-                  paddingHorizontal: scale(12),
-                  paddingVertical: scale(12),
-                  fontSize: scale(14),
-                  color: colors.foreground,
-                  backgroundColor: colors.card,
-                }}
-                placeholderTextColor={colors.mutedForeground}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: colors.border,
+                  }
+                ]}
                 placeholder="Enter guarantor phone"
+                placeholderTextColor={colors.textSecondary}
                 value={formData.guarantorPhone}
                 onChangeText={(value) => handleInputChange('guarantorPhone', value)}
                 keyboardType="phone-pad"
               />
             </View>
 
-            <View style={{ marginBottom: scale(16) }}>
-              <Text style={{ fontSize: scale(12), fontWeight: '600', color: colors.foreground, marginBottom: scale(8) }}>
-                Guarantor Address
-              </Text>
+            {/* Guarantor Address */}
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Guarantor Address</Text>
               <TextInput
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: scale(8),
-                  paddingHorizontal: scale(12),
-                  paddingVertical: scale(12),
-                  fontSize: scale(14),
-                  color: colors.foreground,
-                  backgroundColor: colors.card,
-                  minHeight: scale(72),
-                  textAlignVertical: 'top',
-                }}
-                placeholderTextColor={colors.mutedForeground}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: colors.border,
+                    minHeight: 72,
+                    textAlignVertical: 'top',
+                  }
+                ]}
                 placeholder="Enter guarantor address"
+                placeholderTextColor={colors.textSecondary}
                 value={formData.guarantorAddress}
                 onChangeText={(value) => handleInputChange('guarantorAddress', value)}
                 multiline
               />
             </View>
+          </View>
 
+          {/* Emergency Contact Section */}
+          <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>Emergency Contact</Text>
+            
             {/* Emergency Contact */}
-            <View style={{ marginBottom: scale(24) }}>
-              <Text style={{ fontSize: scale(12), fontWeight: '600', color: colors.foreground, marginBottom: scale(8) }}>
-                Emergency Contact
-              </Text>
+            <View style={styles.fieldGroup}>
+              <Text style={[styles.label, { color: colors.text }]}>Emergency Contact Name</Text>
               <TextInput
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: scale(8),
-                  paddingHorizontal: scale(12),
-                  paddingVertical: scale(12),
-                  fontSize: scale(14),
-                  color: colors.foreground,
-                  backgroundColor: colors.card,
-                }}
-                placeholderTextColor={colors.mutedForeground}
-                placeholder="Enter emergency contact"
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBackground,
+                    color: colors.text,
+                    borderColor: colors.border,
+                  }
+                ]}
+                placeholder="Enter emergency contact name"
+                placeholderTextColor={colors.textSecondary}
                 value={formData.emergencyContact}
                 onChangeText={(value) => handleInputChange('emergencyContact', value)}
               />
             </View>
+          </View>
 
-            {/* Save Button */}
-            <Button
-              title={saving ? 'Saving...' : 'Save Changes'}
+          {/* Save Button */}
+          <View style={styles.buttonSection}>
+            <TouchableOpacity
               onPress={handleSave}
-              isDark={mode === 'dark'}
               disabled={saving}
-            />
+              style={[styles.saveButton, { backgroundColor: colors.primary, opacity: saving ? 0.6 : 1 }]}
+            >
+              {saving ? (
+                <ActivityIndicator color="white" size="small" />
+              ) : (
+                <>
+                  <MaterialCommunityIcons name="check" size={20} color="white" />
+                  <Text style={styles.saveButtonText}>Save Changes</Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
         </ScrollView>
-      </SafeAreaView>
-    </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  headerTitle: {
+    fontSize: 24,
+    fontWeight: '700',
+  },
+  section: {
+    marginHorizontal: 18,
+    marginTop: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+  },
+  sectionTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    marginBottom: 12,
+  },
+  fieldGroup: {
+    marginBottom: 16,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 6,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  readOnlyField: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  readOnlyText: {
+    fontSize: 14,
+  },
+  errorText: {
+    fontSize: 11,
+    marginTop: 4,
+  },
+  buttonSection: {
+    paddingHorizontal: 18,
+    marginTop: 24,
+    marginBottom: 16,
+  },
+  saveButton: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderRadius: RADIUS.button,
+    gap: 8,
+  },
+  saveButtonText: {
+    color: 'white',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+});

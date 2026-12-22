@@ -48,7 +48,7 @@ export function AdVideoSix({ onBookNowPress, onSkip }: AdVideoSixProps = {}) {
     ]).start();
 
     // Shake/energy animation
-    Animated.loop(
+    const shake = Animated.loop(
       Animated.sequence([
         Animated.timing(shakeAnim, {
           toValue: -5,
@@ -67,16 +67,22 @@ export function AdVideoSix({ onBookNowPress, onSkip }: AdVideoSixProps = {}) {
         }),
       ]),
       { iterations: -1 }
-    ).start();
+    );
+    shake.start();
 
     // Rotating element
-    Animated.loop(
+    const rotate = Animated.loop(
       Animated.timing(rotateAnim, {
         toValue: 1,
         duration: 6000,
         useNativeDriver: true,
       })
-    ).start();
+    );
+    rotate.start();
+    return () => {
+      shake.stop();
+      rotate.stop();
+    };
   }, [fadeAnim, slideAnim, scaleAnim, shakeAnim, rotateAnim]);
 
   const handleDismiss = async () => {

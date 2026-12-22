@@ -186,7 +186,7 @@ export default function RiderBottomNavigation() {
         style={[
           styles.bar,
           {
-            backgroundColor: isDark ? 'rgba(30, 30, 30, 0.9)' : 'rgba(255, 255, 255, 0.9)',
+            backgroundColor: isDark ? colors.background : 'rgba(255, 255, 255, 0.9)',
             borderColor: colors.border,
           },
         ]}
@@ -219,11 +219,11 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    gap: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
     borderRadius: 28,
-    borderWidth: 1,
+    borderWidth: 0.6,
     shadowOpacity: 0.18,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
@@ -234,9 +234,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 38,
-    minWidth: 38,
-    paddingHorizontal: 12,
+    height: 36,
+    minWidth: 36,
+    paddingHorizontal: 6,
     borderRadius: 19,
   },
   itemLabel: { fontSize: 12, fontWeight: '800', overflow: 'hidden' },

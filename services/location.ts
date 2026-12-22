@@ -65,36 +65,62 @@ class LocationService {
 
       // Try multiple approaches to get the best accuracy
       try {
-        // Approach 1: Use watchPosition to sample multiple fixes and choose the best
-        const subscription = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.BestForNavigation,
-            timeInterval: 500, // Sample every 500ms for faster convergence
-            distanceInterval: 0,
-          },
-          (loc) => {
-            const currentAccuracy = loc.coords.accuracy ?? Infinity;
-            if (currentAccuracy < bestAccuracy) {
-              bestAccuracy = currentAccuracy;
-              bestLocation = loc;
-              console.log('New best location found with accuracy:', currentAccuracy, 'meters');
-              
-              // If we get a very accurate reading, stop watching
-              if (currentAccuracy <= 15) {
-                subscription.remove();
-              }
-            }
-          }
-        );
-
-        // Wait for at most 8 seconds to get a good fix (longer for better accuracy)
-        await new Promise((resolve) => setTimeout(() => resolve(undefined), 8000));
-        subscription.remove();
-
-        if (bestLocation && bestAccuracy <= 50) {
-          location = bestLocation;
-          console.log('Using best sampled location with accuracy:', bestAccuracy, 'meters');
-        }
+ // Approach 1: watchPosition, sampling until the fix is good enough or we time out.
+ // The old version always sat the full 8 seconds even when an accurate fix
+ // arrived in 400 ms, which made "Verify Location" feel dead on iPhone. It also
+ // called subscription.remove() from inside its own callback while the
+ // `const subscription` binding was still in its temporal dead zone, so the very
+ // first cached fix iOS delivers could throw and abort the whole check.
+ await new Promise<void>((resolve) => {
+ let settled = false;
+ let subscription: Location.LocationSubscription | null = null;
+ 
+ const finish = () => {
+ if (settled) return;
+ settled = true;
+ clearTimeout(timer);
+ try {
+ subscription?.remove();
+ } catch {}
+ resolve();
+ };
+ 
+ const timer = setTimeout(finish, 8000);
+ 
+ Location.watchPositionAsync(
+ {
+ accuracy: Location.Accuracy.BestForNavigation,
+ // `timeInterval` is Android-only; iOS ignores it and pushes fixes on its
+ // own cadence, so never rely on it for pacing.
+ timeInterval: 500,
+ distanceInterval: 0,
+ },
+ (loc) => {
+ const currentAccuracy = loc.coords.accuracy ?? Infinity;
+ if (currentAccuracy < bestAccuracy) {
+ bestAccuracy = currentAccuracy;
+ bestLocation = loc;
+ console.log('New best location found with accuracy:', currentAccuracy, 'meters');
+ }
+ // Good enough to gate on — stop waiting instead of burning the full 8 s.
+ if (currentAccuracy <= 30) finish();
+ }
+ )
+ .then((sub) => {
+ subscription = sub;
+ if (settled) {
+ try {
+ sub.remove();
+ } catch {}
+ }
+ })
+ .catch(() => finish());
+ });
+ 
+ if (bestLocation && bestAccuracy <= 50) {
+ location = bestLocation;
+ console.log('Using best sampled location with accuracy:', bestAccuracy, 'meters');
+ }
       } catch (watchError) {
         console.warn('Watch position failed, falling back to single fetch:', watchError);
       }

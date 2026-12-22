@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import * as SecureStore from 'expo-secure-store';
+import { secureStorage, AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY, TOKENS_KEY } from './auth';
 import { API_CONFIG } from '@utils/constants';
 
 class APIService {
@@ -30,7 +30,7 @@ class APIService {
           (url.startsWith('/auth/') || url.startsWith('/otp/')) &&
           !url.startsWith('/auth/logout');
         const skipAuth = (config as any).skipAuth || isPublicAuthRoute;
-        const token = skipAuth ? null : await SecureStore.getItemAsync('authToken');
+        const token = skipAuth ? null : await secureStorage.getItem(AUTH_TOKEN_KEY);
         if (token) {
           config.headers.Authorization = `Bearer ${token}`;
         }
@@ -91,10 +91,10 @@ class APIService {
       this.isRefreshing = true;
 
       try {
-        const refreshToken = await SecureStore.getItemAsync('refreshToken');
+        const refreshToken = await secureStorage.getItem(REFRESH_TOKEN_KEY);
         if (!refreshToken) {
-          await SecureStore.deleteItemAsync('authToken');
-          await SecureStore.deleteItemAsync('refreshToken');
+          await secureStorage.removeItem(AUTH_TOKEN_KEY);
+          await secureStorage.removeItem(REFRESH_TOKEN_KEY);
           this.isRefreshing = false;
           return Promise.reject(error);
         }
@@ -106,9 +106,9 @@ class APIService {
 
         const { token, refreshToken: nextRefreshToken } = response.data;
         const effectiveRefreshToken = nextRefreshToken || refreshToken;
-        await SecureStore.setItemAsync('authToken', token);
-        await SecureStore.setItemAsync('refreshToken', effectiveRefreshToken);
-        await SecureStore.setItemAsync('tokens', JSON.stringify({ accessToken: token, refreshToken: effectiveRefreshToken }));
+        await secureStorage.setItem(AUTH_TOKEN_KEY, token);
+        await secureStorage.setItem(REFRESH_TOKEN_KEY, effectiveRefreshToken);
+        await secureStorage.setItem(TOKENS_KEY, JSON.stringify({ accessToken: token, refreshToken: effectiveRefreshToken }));
         this.api.defaults.headers.common.Authorization = `Bearer ${token}`;
         originalRequest.headers.Authorization = `Bearer ${token}`;
 
@@ -340,7 +340,24 @@ class APIService {
     return this.patch('/user/notifications', { notificationId });
   }
 
-  // Driver endpoints
+  // Legal documents endpoints
+async getLegalDocuments(): Promise<any> {
+ return this.get('/legal/documents', { silent: true });
+}
+
+async getLegalDocument(slug: string): Promise<any> {
+ return this.get('/legal/documents', { params: { slug }, silent: true });
+}
+
+async getPendingLegalDocuments(): Promise<any> {
+ return this.get('/legal/pending', { silent: true });
+}
+
+async acknowledgeLegalDocument(documentId: string): Promise<any> {
+ return this.post('/legal/acknowledge', { documentId });
+}
+
+// Driver endpoints
   async getDriverDetails(): Promise<any> {
     try {
       return this.get('/driver/details');
@@ -480,6 +497,14 @@ class APIService {
     });
   }
 
+  async rejectRide(rideId: string, reason: string = 'declined_by_driver'): Promise<any> {
+    return this.post('/driver/reject-ride', { rideId, reason });
+  }
+
+  async deferRide(rideId: string, reason: string = 'handover_by_driver'): Promise<any> {
+    return this.post('/driver/defer-ride', { rideId, reason });
+  }
+
   async updateRideStatus(rideId: string, status: 'in_progress' | 'completed', etaMinutes?: number): Promise<any> {
     return this.post('/driver/update-ride-status', {
       rideId,
@@ -605,11 +630,11 @@ class APIService {
 
   async setAuthToken(token: string, refreshToken?: string): Promise<void> {
     if (token) {
-      await SecureStore.setItemAsync('authToken', token);
+      await secureStorage.setItem(AUTH_TOKEN_KEY, token);
       this.api.defaults.headers.common.Authorization = `Bearer ${token}`;
     }
     if (refreshToken) {
-      await SecureStore.setItemAsync('refreshToken', refreshToken);
+      await secureStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
     }
   }
 

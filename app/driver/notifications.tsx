@@ -3,8 +3,7 @@ import {
   View,
   Text,
   TouchableOpacity,
-  FlatList,
-  Dimensions,
+  ScrollView,
   RefreshControl,
   StyleSheet,
   StatusBar,
@@ -18,9 +17,6 @@ import { cacheService } from '@/services/cache';
 import { normalizeNotificationPayload, resolveNotificationRoute } from '@/services/notificationService';
 import { COLORS, BRAND } from '@/utils/colors';
 import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
-
-const { width } = Dimensions.get('window');
-const scale = (size: number) => (width / 375) * size;
 
 interface Notification {
   id: string;
@@ -108,70 +104,179 @@ export default function NotificationsScreen() {
     }
   };
 
-  const getNotificationConfig = (type: string) => {
+  const formatDate = (dateStr: string) => {
+    const date = new Date(dateStr);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
+
+    if (diffMins < 60) {
+      return `${diffMins}m ago`;
+    } else if (diffHours < 24) {
+      return `${diffHours}h ago`;
+    } else if (diffDays < 7) {
+      return `${diffDays}d ago`;
+    } else {
+      return date.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    }
+  };
+
+  const groupNotificationsByDate = (notifications: Notification[]) => {
+    const groups: { [key: string]: Notification[] } = {};
+    notifications.forEach(notification => {
+      const date = new Date(notification.created_at);
+      const key = date.toLocaleDateString('en-US', { 
+        month: 'short', 
+        day: 'numeric',
+        year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined 
+      });
+      if (!groups[key]) {
+        groups[key] = [];
+      }
+      groups[key].push(notification);
+    });
+    return groups;
+  };
+
+  const getNotificationIcon = (type: string) => {
     const t = type?.toLowerCase();
     switch (t) {
-      case 'ride': return { icon: 'car-sports', color: '#3B82F6' };
-      case 'payment': return { icon: 'wallet', color: '#10B981' };
-      case 'document': return { icon: 'file-document-outline', color: '#F59E0B' };
-      case 'alert': return { icon: 'alert-circle-outline', color: '#EF4444' };
-      case 'promotion': return { icon: 'gift-outline', color: '#8B5CF6' };
-      default: return { icon: 'bell-outline', color: BRAND.primary };
+      case 'ride': return 'car-sports';
+      case 'payment': return 'wallet';
+      case 'document': return 'file-document-outline';
+      case 'alert': return 'alert-circle-outline';
+      case 'promotion': return 'gift-outline';
+      default: return 'bell-outline';
+    }
+  };
+
+  const handleMarkAllAsRead = async () => {
+    try {
+      const unreadIds = notifications.filter(n => !n.read).map(n => n.id);
+      if (unreadIds.length === 0) return;
+      
+      await apiService.patch('/driver/notifications/mark-all-read');
+      setNotifications((current) => current.map(n => ({ ...n, read: true, read_at: new Date().toISOString() })));
+    } catch (error) {
+      console.error('Failed to mark all as read:', error);
     }
   };
 
   const renderNotificationItem = React.useCallback(({ item }: { item: Notification }) => {
-    const config = getNotificationConfig(item.type);
+    const icon = getNotificationIcon(item.type);
     
     return (
       <TouchableOpacity
-        activeOpacity={0.7}
+        activeOpacity={0.75}
         onPress={() => handleNotificationPress(item)}
-        style={[
-          styles.itemContainer,
-          { 
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.border,
-            borderLeftColor: item.read ? theme.colors.border : config.color,
-            borderLeftWidth: 4,
-          }
-        ]}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          borderRadius: 12,
+          backgroundColor: item.read ? theme.colors.surface : `${BRAND.primary}15`,
+          borderWidth: 1,
+          borderColor: item.read ? theme.colors.border : BRAND.primary,
+        }}
       >
-        <View style={[styles.iconContainer, { backgroundColor: config.color + '15' }]}>
-          <MaterialCommunityIcons name={config.icon as any} size={22} color={config.color} />
+        {/* Icon */}
+        <View
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: BRAND.primary,
+            justifyContent: 'center',
+            alignItems: 'center',
+            marginRight: 12,
+          }}
+        >
+          <MaterialCommunityIcons name={icon as any} size={16} color="#000" />
         </View>
-        
-        <View style={styles.contentContainer}>
-          <View style={styles.headerRow}>
-            <Text style={[styles.title, { color: theme.colors.textPrimary, fontWeight: item.read ? '600' : '700' }]}>
-              {item.title}
-            </Text>
-            {!item.read && <View style={[styles.dot, { backgroundColor: config.color }]} />}
-          </View>
-          
-          <Text style={[styles.message, { color: theme.colors.textSecondary }]} numberOfLines={2}>
+
+        {/* Content */}
+        <View style={{ flex: 1 }}>
+          <Text
+            style={{
+              fontSize: 13,
+              fontWeight: '600',
+              color: theme.colors.textPrimary,
+              marginBottom: 2,
+            }}
+          >
+            {item.title}
+          </Text>
+          <Text
+            style={{
+              fontSize: 11,
+              color: theme.colors.textSecondary,
+              marginBottom: 4,
+              lineHeight: 16,
+            }}
+          >
             {item.message}
           </Text>
-          
-          <Text style={[styles.time, { color: theme.colors.textTertiary }]}>
-            {new Date(item.created_at).toLocaleDateString()} • {new Date(item.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+          <Text
+            style={{
+              fontSize: 10,
+              color: theme.colors.textSecondary,
+            }}
+          >
+            {formatDate(item.created_at)}
           </Text>
+        </View>
+
+        {/* Actions */}
+        <View style={{ alignItems: 'center' }}>
+          {!item.read && (
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: BRAND.primary,
+              }}
+            />
+          )}
         </View>
       </TouchableOpacity>
     );
-  }, [theme.colors.border, theme.colors.inputBackground, theme.colors.surface, theme.colors.textPrimary, theme.colors.textSecondary, theme.colors.textTertiary]);
+  }, [theme.colors.surface, theme.colors.border, theme.colors.textPrimary, theme.colors.textSecondary]);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
       <SafeAreaView style={{ flex: 1 }}>
-        {/* Header */}
+        {/* Fixed Header */}
         <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
-          <TouchableOpacity onPress={() => router.back()} style={[styles.backBtn, { backgroundColor: theme.colors.inputBackground }]}>
-            <MaterialCommunityIcons name="arrow-left" size={24} color={theme.colors.textPrimary} />
-          </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: theme.colors.textPrimary }]}>Notifications</Text>
-          <View style={{ width: 40 }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1 }}>
+            <Text style={[styles.headerTitle, { color: theme.colors.textPrimary }]}>Notifications</Text>
+            {notifications.filter(n => !n.read).length > 0 && (
+              <TouchableOpacity
+                onPress={handleMarkAllAsRead}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: BRAND.primary,
+                }}
+              >
+                <Text style={{ color: '#000', fontSize: 12, fontWeight: '600' }}>
+                  Mark all read
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          <Text style={[styles.headerCount, { color: theme.colors.textSecondary, marginTop: 4 }]}>
+            {notifications.length} total {notifications.filter(n => !n.read).length > 0 ? `• ${notifications.filter(n => !n.read).length} new` : ''}
+          </Text>
         </View>
 
         {loading ? (
@@ -179,26 +284,32 @@ export default function NotificationsScreen() {
             <ListScreenSkeleton itemCount={5} />
           </View>
         ) : (
-          <FlatList
-            data={notifications}
-            renderItem={renderNotificationItem}
-            keyExtractor={(item) => item.id}
-            initialNumToRender={10}
-            maxToRenderPerBatch={8}
-            updateCellsBatchingPeriod={80}
-            windowSize={7}
-            removeClippedSubviews
-            contentContainerStyle={styles.listContent}
+          <ScrollView
+            contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 8, paddingBottom: 100 }}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={BRAND.primary} />}
-            ListEmptyComponent={
+          >
+            {notifications.length === 0 ? (
               <View style={styles.emptyState}>
                 <View style={[styles.emptyIcon, { backgroundColor: theme.colors.inputBackground }]}>
                   <MaterialCommunityIcons name="bell-off-outline" size={40} color={theme.colors.textTertiary} />
                 </View>
                 <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>No notifications yet</Text>
               </View>
-            }
-          />
+            ) : (
+              <View style={{ marginBottom: 20 }}>
+                {Object.entries(groupNotificationsByDate(notifications)).map(([date, dateNotifications]) => (
+                  <View key={date} style={{ marginBottom: 20 }}>
+                    <Text style={{ fontSize: 11, color: theme.colors.textSecondary, fontWeight: '700', marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      {date}
+                    </Text>
+                    <View style={{ gap: 8 }}>
+                      {dateNotifications.map((notification) => renderNotificationItem({ item: notification }))}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+          </ScrollView>
         )}
       </SafeAreaView>
     </View>
@@ -208,32 +319,13 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
     borderBottomWidth: 1,
   },
-  backBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
-  headerTitle: { fontSize: 18, fontWeight: '700' },
-  listContent: { padding: 20, paddingBottom: 100 },
+  headerTitle: { fontSize: 24, fontWeight: '700' },
+  headerCount: { fontSize: 13 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  itemContainer: {
-    flexDirection: 'row',
-    padding: 16,
-    marginBottom: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'flex-start',
-  },
-  iconContainer: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', marginRight: 16 },
-  contentContainer: { flex: 1 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  title: { fontSize: 14 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  message: { fontSize: 13, lineHeight: 18, marginBottom: 8 },
-  time: { fontSize: 11 },
   emptyState: { alignItems: 'center', paddingVertical: 60 },
   emptyIcon: { width: 80, height: 80, borderRadius: 40, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },
   emptyText: { fontSize: 14, fontWeight: '500' },

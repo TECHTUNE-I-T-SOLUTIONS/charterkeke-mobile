@@ -1,4 +1,5 @@
 import { apiService } from '@/services/api';
+import { parseUtcDate } from '@/utils/formatting';
 
 /**
  * Ride cancellation service
@@ -67,9 +68,8 @@ export function resolveAcceptedAt(ride: CancellableRideLike | null | undefined):
     ride.metadata?.driver_accepted_at,
   ];
   for (const candidate of candidates) {
-    if (!candidate) continue;
-    const time = new Date(candidate).getTime();
-    if (Number.isFinite(time)) return time;
+    const parsed = parseUtcDate(candidate);
+    if (parsed !== null) return parsed;
   }
   return null;
 }

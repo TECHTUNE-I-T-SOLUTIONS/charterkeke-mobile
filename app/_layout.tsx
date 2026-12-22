@@ -15,6 +15,7 @@ import { GuidedTourProvider } from '@components/GuidedTour';
 import Constants from 'expo-constants';
 import { ExperienceConsentProvider } from '@/components/ExperienceConsentProvider';
 import { flushExperienceQueue, recordExperience, reportAppError } from '@/services/experienceReporting';
+import { LegalAcceptanceGate } from '@/components/LegalAcceptanceGate';
 
 // Check if running in Expo Go
 const IS_EXPO_GO = Constants.appOwnership === 'expo';
@@ -99,6 +100,9 @@ function RootLayoutContent() {
   
         {/* Driver stack */}
         <Stack.Screen name="driver" />
+
+        {/* Legal documents (notification deeplinks) */}
+        <Stack.Screen name="legal/[slug]" />
       </Stack>
     );
   }
@@ -117,6 +121,7 @@ export default function RootLayout() {
                     <NotificationProvider>
                       <GuidedTourProvider>
                         <RootLayoutContent />
+                        <LegalAcceptanceGate />
                         <OtaUpdateNoticeModal />
                       </GuidedTourProvider>
                     </NotificationProvider>

@@ -15,6 +15,7 @@ import {
   Modal,
   StatusBar,
   Image,
+  SafeAreaView,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -39,7 +40,10 @@ import { getWeatherImpact } from '@/services/weatherService';
 import { setRiderBottomNavHidden, resetRiderBottomNav } from '@/services/uiChrome';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MapboxMap, MapboxMarker } from '@/components/MapboxMap';
+import SeasonalOverlay from '@/components/SeasonalOverlay';
+import { useSeasonalIcon } from '@/hooks/useSeasonalIcon';
 import bookingStyles, { mapDarkStyle } from './booking.styles';
+import { SPACING, RADIUS, TYPE } from '@/constants/design';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -169,6 +173,9 @@ export default function BookingScreen() {
   useEffect(() => {
     loadInitialData();
   }, []);
+
+  // Enable seasonal app icon switching (Android only)
+  useSeasonalIcon();
 
   // Debounced search
   const pickupSearchTimer = useRef<number | null>(null);
@@ -1112,13 +1119,11 @@ export default function BookingScreen() {
 
       {/* Top booking card – header + form sit at the top, map interactive below */}
       {!showInlineMapPicker && (
-        <View
-          style={[styles.topCard, { backgroundColor: isLight ? 'rgba(255,255,255,0.97)' : 'rgba(12,12,12,0.97)' }]}
-        >
-          {/* Header baked into the card */}
-          <View style={[styles.header, { paddingTop: insets.top, backgroundColor: 'transparent' }]}>
-            <Text style={[styles.headerTitle, { color: textColor }]}>Book a Ride</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={styles.topContainer}>
+          {/* Header inside the container */}
+          <View style={[styles.header, { paddingTop: insets.top + 10, backgroundColor: 'transparent' }]}>
+            <Text style={[styles.headerTitle, { color: textColor }]}>Book a ride</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               {/* Support headset icon */}
               <TouchableOpacity
                 onPress={() => router.push('/rider/help-and-support')}
@@ -1128,7 +1133,7 @@ export default function BookingScreen() {
                 ]}
                 accessibilityLabel="Contact Support"
               >
-                <MaterialCommunityIcons name="headset" size={20} color={BRAND.primary} />
+                <MaterialCommunityIcons name="headset" size={16} color={BRAND.primary} />
               </TouchableOpacity>
               {/* Avatar / profile */}
               <TouchableOpacity style={styles.avatarButton} onPress={() => router.push('/rider/profile')}>
@@ -1145,28 +1150,10 @@ export default function BookingScreen() {
             </View>
           </View>
 
-          <View style={styles.topCardContent}>
-            {/* Weather Display */}
-            {weather && (
-              <View style={[styles.weatherCard, { backgroundColor: cardBg, borderColor }]}>
-                <MaterialCommunityIcons
-                  name={weather.icon.includes('sunny') ? 'weather-sunny' : 'weather-cloudy'}
-                  size={24}
-                  color={BRAND.primary}
-                />
-                <View style={styles.weatherInfo}>
-                  <Text style={[styles.weatherCondition, { color: textColor }]}>
-                    {weather.label}
-                  </Text>
-                </View>
-                {weather.multiplier > 1 && (
-                  <Text style={[styles.weatherImpact, { color: textColor }]}>
-                    {weather.detail}
-                  </Text>
-                )}
-              </View>
-            )}
-
+          <View
+            style={[styles.topCard, { backgroundColor: isLight ? 'rgba(255, 255, 255, 0.64)' : 'rgba(12, 12, 12, 0.45)' }]}
+          >
+            <View style={styles.topCardContent}>
             {/* Location Inputs */}
             <View
               style={styles.locationSection}
@@ -1174,119 +1161,127 @@ export default function BookingScreen() {
             >
               <View
                 ref={locationCardRef}
-                style={[styles.locationInputCard, { backgroundColor: cardBg, borderColor }]}
+                style={[styles.locationInputCard, { backgroundColor: cardBg }]}
                 onLayout={(e) => {
                   const h = e.nativeEvent.layout.height;
                   if (h > 0) setLocationCardHeight(h);
                 }}
               >
-                {/* Pickup Input */}
-                <View style={styles.locationRow}>
-                  <View style={[styles.locationDot, { backgroundColor: BRAND.primary }]} />
-                  <View style={styles.inputContainer}>
-                    <Text style={[styles.inputLabel, { color: textColor }]}>Pickup</Text>
-                    <TextInput
-                      ref={pickupInputRef}
-                      style={[styles.input, { color: textColor, backgroundColor: inputBg }]}
-                      placeholder="Enter pickup location"
-                      placeholderTextColor={isLight ? '#999' : '#666'}
-                      value={pickupSearch}
-                      onChangeText={handlePickupChange}
-                      onFocus={handlePickupFocus}
-                      onBlur={handlePickupBlur}
-                      autoCapitalize="words"
-                      autoCorrect={false}
-                      returnKeyType="next"
-                      onSubmitEditing={() => destinationInputRef.current?.focus()}
-                    />
-                  </View>
-                  <View style={styles.locationActions}>
-                    {pickupSearch ? (
-                      <TouchableOpacity
-                        style={styles.locationActionButton}
-                        onPress={handleClearPickup}
-                      >
-                        <MaterialCommunityIcons name="close-circle" size={20} color={isLight ? '#999' : '#666'} />
-                      </TouchableOpacity>
-                    ) : null}
-                    <TouchableOpacity
-                      style={styles.locationActionButton}
-                      onPress={handleUseCurrentLocation}
-                    >
-                      {isPrewarmingLocation ? (
-                        <ActivityIndicator size="small" color={BRAND.primary} />
-                      ) : (
-                        <MaterialCommunityIcons name="crosshairs-gps" size={20} color={BRAND.primary} />
-                      )}
-                    </TouchableOpacity>
-                    {!pickupSearch ? (
-                      <TouchableOpacity
-                        style={styles.locationActionButton}
-                        onPress={() => handleOpenMapPicker('pickup')}
-                      >
-                        <MaterialCommunityIcons name="map-marker" size={20} color={BRAND.primary} />
-                      </TouchableOpacity>
-                    ) : null}
-                  </View>
-                </View>
+                <View style={styles.locationFieldsContainer}>
+                  {/* Vertical trailing line */}
+                  <View style={styles.locationTrailingLine} />
 
-                {/* Destination Input */}
-                <View style={styles.locationRow}>
-                  <View style={[styles.locationDot, { backgroundColor: BRAND.accent }]} />
-                  <View style={styles.inputContainer}>
-                    <Text style={[styles.inputLabel, { color: textColor }]}>Destination</Text>
-                    <TextInput
-                      ref={destinationInputRef}
-                      style={[styles.input, { color: textColor, backgroundColor: inputBg }]}
-                      placeholder="Enter destination"
-                      placeholderTextColor={isLight ? '#999' : '#666'}
-                      value={destinationSearch}
-                      onChangeText={handleDestinationChange}
-                      onFocus={handleDestinationFocus}
-                      onBlur={handleDestinationBlur}
-                      autoCapitalize="words"
-                      autoCorrect={false}
-                      returnKeyType="done"
-                      blurOnSubmit={true}
-                    />
+                  {/* Pickup Input */}
+                  <View style={styles.locationRow}>
+                    <View style={[styles.locationDot, { backgroundColor: BRAND.primary }]} />
+                    <View style={styles.inputContainer}>
+                      <Text style={[styles.inputLabel, { color: textColor }]}>Pickup</Text>
+                      <TextInput
+                        ref={pickupInputRef}
+                        style={[styles.input, { color: textColor, backgroundColor: inputBg, fontSize: 13 }]}
+                        placeholder="Enter pickup location"
+                        placeholderTextColor={isLight ? '#999' : '#666'}
+                        value={pickupSearch}
+                        onChangeText={handlePickupChange}
+                        onFocus={handlePickupFocus}
+                        onBlur={handlePickupBlur}
+                        autoCapitalize="words"
+                        autoCorrect={false}
+                        returnKeyType="next"
+                        onSubmitEditing={() => destinationInputRef.current?.focus()}
+                      />
+                    </View>
+                    <View style={styles.locationActions}>
+                      {pickupSearch ? (
+                        <TouchableOpacity
+                          style={styles.locationActionButton}
+                          onPress={handleClearPickup}
+                        >
+                          <MaterialCommunityIcons name="close" size={14} color={isLight ? '#999' : '#666'} />
+                        </TouchableOpacity>
+                      ) : null}
+                      <TouchableOpacity
+                        style={styles.locationActionButton}
+                        onPress={handleUseCurrentLocation}
+                      >
+                        {isPrewarmingLocation ? (
+                          <ActivityIndicator size="small" color={BRAND.primary} />
+                        ) : (
+                          <MaterialCommunityIcons name="crosshairs-gps" size={14} color={BRAND.primary} />
+                        )}
+                      </TouchableOpacity>
+                      {!pickupSearch ? (
+                        <TouchableOpacity
+                          style={styles.locationActionButton}
+                          onPress={() => handleOpenMapPicker('pickup')}
+                        >
+                          <MaterialCommunityIcons name="map-marker" size={14} color={BRAND.primary} />
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
                   </View>
-                  <View style={styles.locationActions}>
-                    {destinationSearch ? (
-                      <TouchableOpacity
-                        style={styles.locationActionButton}
-                        onPress={() => {
-                          setDestinationSearch('');
-                          setDestinationLocation(null);
-                        }}
-                      >
-                        <MaterialCommunityIcons name="close-circle" size={20} color={isLight ? '#999' : '#666'} />
-                      </TouchableOpacity>
-                    ) : (
-                      <TouchableOpacity
-                        style={styles.locationActionButton}
-                        onPress={() => handleOpenMapPicker('destination')}
-                      >
-                        <MaterialCommunityIcons name="map-marker" size={20} color={BRAND.primary} />
-                      </TouchableOpacity>
-                    )}
+
+                  {/* Dashed divider */}
+                  <View style={styles.locationDivider} />
+
+                  {/* Destination Input */}
+                  <View style={styles.locationRow}>
+                    <View style={[styles.locationSquare, { borderColor: textColor }]} />
+                    <View style={styles.inputContainer}>
+                      <Text style={[styles.inputLabel, { color: textColor }]}>Destination</Text>
+                      <TextInput
+                        ref={destinationInputRef}
+                        style={[styles.input, { color: textColor, backgroundColor: inputBg, fontSize: 13 }]}
+                        placeholder="Enter your destination"
+                        placeholderTextColor={isLight ? '#999' : '#666'}
+                        value={destinationSearch}
+                        onChangeText={handleDestinationChange}
+                        onFocus={handleDestinationFocus}
+                        onBlur={handleDestinationBlur}
+                        autoCapitalize="words"
+                        autoCorrect={false}
+                        returnKeyType="done"
+                        blurOnSubmit={true}
+                      />
+                    </View>
+                    <View style={styles.locationActions}>
+                      {destinationSearch ? (
+                        <TouchableOpacity
+                          style={styles.locationActionButton}
+                          onPress={() => {
+                            setDestinationSearch('');
+                            setDestinationLocation(null);
+                          }}
+                        >
+                          <MaterialCommunityIcons name="close" size={14} color={isLight ? '#999' : '#666'} />
+                        </TouchableOpacity>
+                      ) : (
+                        <TouchableOpacity
+                          style={styles.locationActionButton}
+                          onPress={() => handleOpenMapPicker('destination')}
+                        >
+                          <MaterialCommunityIcons name="map-marker" size={14} color={BRAND.primary} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   </View>
                 </View>
               </View>
 
               {/* Suggestions are rendered as a floating dropdown outside topCard – see below */}
 
-              {/*               {/* Recent Locations */}
+              {/* Recent Locations */}
               {recentLocations.length > 0 && activeLocationPicker && (
                 <View style={styles.recentSection}>
-                  <Text style={[styles.recentTitle, { color: textColor }]}>Recent Locations</Text>
+                  <Text style={[styles.recentTitle, { color: textColor }]}>Recent locations</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.recentList}>
                     {recentLocations.map((location, index) => (
                       <TouchableOpacity
                         key={index}
-                        style={[styles.recentChip, { backgroundColor: cardBg, borderColor }]}
+                        style={[styles.recentChip, { backgroundColor: cardBg }]}
                         onPress={() => handleSelectRecentLocation(location, activeLocationPicker)}
                       >
-                        <MaterialCommunityIcons name="history" size={16} color={BRAND.primary} />
+                        <MaterialCommunityIcons name="history" size={14} color={BRAND.primary} />
                         <Text style={[styles.recentText, { color: textColor }]} numberOfLines={1}>
                           {location.address}
                         </Text>
@@ -1305,7 +1300,7 @@ export default function BookingScreen() {
               )}
             </View>
 
-            {/* Floating suggestions dropdown — positioned with high z-index overlay right under the inputs without extending sheet height */}
+            {/* Floating suggestions dropdown */}
             {!showInlineMapPicker && (
               (showDestinationSuggestions && destinationSuggestions.length > 0) ||
               (showPickupSuggestions && pickupSuggestions.length > 0)
@@ -1343,14 +1338,35 @@ export default function BookingScreen() {
                 <ActivityIndicator size="small" color="#000" />
               ) : (
                 <Text style={styles.bookButtonText}>
-                  {estimatedFare ? `Book Ride - ₦${estimatedFare.toLocaleString()}` : 'Book Ride'}
+                  Book ride
                 </Text>
               )}
             </TouchableOpacity>
 
-            {/* Drag handle at the bottom of the top card */}
-            <View style={styles.topCardHandle} />
+
+
+            </View>
           </View>
+            {/* Weather Display - only show after locations are entered */}
+            {weather && pickupLocation && destinationLocation && (
+              <View style={[styles.weatherCard, { backgroundColor: cardBg, marginTop: 8 }]}>
+                <MaterialCommunityIcons
+                  name={weather.icon.includes('sunny') ? 'weather-sunny' : 'weather-cloudy'}
+                  size={16}
+                  color={BRAND.primary}
+                />
+                <View style={styles.weatherInfo}>
+                  <Text style={[styles.weatherCondition, { color: textColor }]}>
+                    {weather.label}
+                  </Text>
+                </View>
+                {weather.multiplier > 1 && (
+                  <Text style={[styles.weatherImpact, { color: textColor }]}>
+                    {weather.detail}
+                  </Text>
+                )}
+              </View>
+            )}
         </View>
       )}
 
@@ -1390,12 +1406,12 @@ export default function BookingScreen() {
         animationType="slide"
         onRequestClose={() => setShowTimePicker(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: bgColor }]}>
+        <SafeAreaView style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: bgColor, paddingBottom: insets.bottom + 12 }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: textColor }]}>Schedule Ride</Text>
               <TouchableOpacity onPress={() => setShowTimePicker(false)}>
-                <MaterialCommunityIcons name="close" size={24} color={textColor} />
+                <MaterialCommunityIcons name="close" size={22} color={textColor} />
               </TouchableOpacity>
             </View>
             <View style={styles.modalBody}>
@@ -1405,7 +1421,7 @@ export default function BookingScreen() {
                 style={[styles.scheduleOption, { backgroundColor: cardBg, borderColor }]}
                 onPress={() => handleTimeSelect(null)}
               >
-                <MaterialCommunityIcons name="flash" size={20} color={BRAND.primary} />
+                <MaterialCommunityIcons name="flash" size={18} color={BRAND.primary} />
                 <Text style={[styles.scheduleOptionText, { color: textColor }]}>Book Now</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1415,7 +1431,7 @@ export default function BookingScreen() {
                   handleTimeSelect(scheduledTime.toISOString());
                 }}
               >
-                <MaterialCommunityIcons name="clock-fast" size={20} color={BRAND.primary} />
+                <MaterialCommunityIcons name="clock-fast" size={18} color={BRAND.primary} />
                 <Text style={[styles.scheduleOptionText, { color: textColor }]}>In 30 minutes</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1425,7 +1441,7 @@ export default function BookingScreen() {
                   handleTimeSelect(scheduledTime.toISOString());
                 }}
               >
-                <MaterialCommunityIcons name="clock" size={20} color={BRAND.primary} />
+                <MaterialCommunityIcons name="clock" size={18} color={BRAND.primary} />
                 <Text style={[styles.scheduleOptionText, { color: textColor }]}>In 1 hour</Text>
               </TouchableOpacity>
 
@@ -1435,7 +1451,7 @@ export default function BookingScreen() {
                 style={[styles.scheduleOption, { backgroundColor: cardBg, borderColor }]}
                 onPress={handleCustomTimeSelect}
               >
-                <MaterialCommunityIcons name="calendar-clock" size={20} color={BRAND.primary} />
+                <MaterialCommunityIcons name="calendar-clock" size={18} color={BRAND.primary} />
                 <Text style={[styles.scheduleOptionText, { color: textColor }]}>Choose Custom Time</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1447,7 +1463,7 @@ export default function BookingScreen() {
                   handleTimeSelect(tomorrow.toISOString());
                 }}
               >
-                <MaterialCommunityIcons name="calendar-today" size={20} color={BRAND.primary} />
+                <MaterialCommunityIcons name="calendar-today" size={18} color={BRAND.primary} />
                 <Text style={[styles.scheduleOptionText, { color: textColor }]}>Tomorrow Morning</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1458,12 +1474,12 @@ export default function BookingScreen() {
                   handleTimeSelect(evening.toISOString());
                 }}
               >
-                <MaterialCommunityIcons name="weather-night" size={20} color={BRAND.primary} />
+                <MaterialCommunityIcons name="weather-night" size={18} color={BRAND.primary} />
                 <Text style={[styles.scheduleOptionText, { color: textColor }]}>This Evening</Text>
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </SafeAreaView>
       </Modal>
 
       {/* Review Modal */}
@@ -1473,8 +1489,8 @@ export default function BookingScreen() {
         animationType="slide"
         onRequestClose={() => { setShowReviewModal(false); setEstimatedFare(null); setDiscountedFare(null); }}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: bgColor }]}>
+        <SafeAreaView style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: bgColor, paddingBottom: insets.bottom + 16 }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: textColor }]}>Review Booking</Text>
               <TouchableOpacity onPress={() => { setShowReviewModal(false); setEstimatedFare(null); setDiscountedFare(null); }}>
@@ -1567,13 +1583,13 @@ export default function BookingScreen() {
                   <ActivityIndicator size="small" color="#000" />
                 ) : (
                   <Text style={styles.confirmButtonText}>
-                    Confirm Booking - ₦{discountedFare !== null ? discountedFare.toLocaleString() : estimatedFare?.toLocaleString() || 'Calculating...'}
+                    Confirm Booking
                   </Text>
                 )}
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </View>
+        </SafeAreaView>
       </Modal>
 
       {/* Custom Date/Time Picker */}
@@ -1595,8 +1611,8 @@ export default function BookingScreen() {
           animationType="slide"
           onRequestClose={() => setShowCustomDatePicker(false)}
         >
-          <View style={styles.modalOverlay}>
-            <View style={[styles.modalContent, { backgroundColor: bgColor }]}>
+          <SafeAreaView style={styles.modalOverlay}>
+            <View style={[styles.modalContent, { backgroundColor: bgColor, paddingBottom: insets.bottom + 16 }]}>
               <View style={styles.modalHeader}>
                 <Text style={[styles.modalTitle, { color: textColor }]}>Select Time</Text>
                 <TouchableOpacity onPress={() => setShowCustomDatePicker(false)}>
@@ -1618,7 +1634,7 @@ export default function BookingScreen() {
                 </TouchableOpacity>
               </View>
             </View>
-          </View>
+          </SafeAreaView>
         </Modal>
       )}
 
@@ -1653,6 +1669,8 @@ export default function BookingScreen() {
         onDismiss={() => setToast({ ...toast, visible: false })}
       />
 
+      <SeasonalOverlay />
+
       {/* Map Picker Modal removed – using inline map picker instead */}
     </View>
   );
@@ -1663,32 +1681,29 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000',
   },
-  // Top card (booking form)
-  topCard: {
+  topContainer: {
     position: 'absolute',
     top: 0,
-    left: 0,
-    right: 0,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
+    left: 16,
+    right: 16,
+    zIndex: 20,
+  },
+  // Top card (booking form) - floating card, not a sheet
+  topCard: {
+    borderRadius: RADIUS.card,
     elevation: 20,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 20,
     zIndex: 10,
   },
   topCardHandle: {
-    width: 44,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(128,128,128,0.35)',
-    alignSelf: 'center',
-    marginVertical: 10,
+    display: 'none',
   },
   topCardContent: {
     padding: 6,
-    paddingBottom: 20,
+    paddingBottom: 10,
     position: 'relative',
   },
   mapContainer: {
@@ -1701,18 +1716,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    borderBottomWidth: 1,
+    paddingHorizontal: 0,
+    paddingBottom: 12,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '700',
   },
   avatarButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     overflow: 'hidden',
   },
   avatarImage: {
@@ -1727,134 +1741,160 @@ const styles = StyleSheet.create({
   },
   avatarPlaceholderText: {
     color: '#000',
-    fontSize: 16,
+    fontSize: 13,
     fontWeight: '700',
   },
   scrollView: {
     flex: 1,
   },
   scrollContent: {
-    padding: 16,
+    padding: 18,
     paddingBottom: 32,
   },
   weatherCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    minHeight: 36,
-    maxHeight: 40,
-    borderRadius: 10,
-    borderWidth: 1,
-    marginHorizontal: 16,
-    marginBottom: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    minHeight: 28,
+    maxHeight: 32,
+    borderRadius: RADIUS.card,
+    borderWidth: 0.2,
+    alignSelf: 'flex-start',
+    width: 'auto',
+    minWidth: 110,
   },
   weatherInfo: {
-    marginLeft: 12,
+    marginLeft: 6,
     flex: 1,
   },
   weatherCondition: {
-    fontSize: 14,
+    fontSize: 11,
     fontWeight: '600',
   },
   weatherImpact: {
-    fontSize: 12,
-    marginTop: 4,
+    fontSize: 10,
+    marginTop: 0,
     opacity: 0.7,
   },
   locationSection: {
-    marginBottom: 16,
-    borderRadius: 16,
-    padding: 16,
+    marginBottom: 8,
+    borderRadius: RADIUS.card,
+    padding: 0,
   },
   locationInputCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-    gap: 16,
+    borderRadius: RADIUS.card,
+    padding: 10,
+    gap: 4,
+  },
+  locationFieldsContainer: {
+    position: 'relative',
+  },
+  locationTrailingLine: {
+    position: 'absolute',
+    left: 5,
+    top: 18,
+    bottom: 22,
+    borderStyle: 'dashed',
+    borderWidth: 0.4,
+    borderColor: '#888',
   },
   locationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   locationDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  locationSquare: {
+    width: 10,
+    height: 10,
+    borderWidth: 2,
+    borderRadius: 2,
+  },
+  locationDivider: {
+    height: 0.5,
+    width: 'auto',
+    backgroundColor: 'rgba(128,128,128,0.3)',
+    marginVertical: 6,
+    marginLeft: 20,
+    // marginRight: 100,
   },
   inputContainer: {
     flex: 1,
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   input: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '500',
-    padding: 10,
-    borderRadius: 8,
+    padding: 4,
+    borderRadius: 6,
   },
   currentLocationButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 149, 0, 0.1)',
   },
   locationActions: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 4,
   },
   locationActionButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 149, 0, 0.1)',
   },
   clearButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   // Floating suggestions dropdown (outside topCard to avoid nested ScrollView)
   suggestionsDropdown: {
     position: 'absolute',
-    left: 22,
-    right: 22,
+    left: 16,
+    right: 16,
     zIndex: 99999,
     elevation: 35,
-    borderRadius: 14,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     overflow: 'hidden',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
   },
   suggestionsCard: {
-    borderRadius: 12,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
-    marginTop: 8,
+    marginTop: 6,
     paddingVertical: 4,
   },
   suggestionItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    gap: 12,
+    padding: 8,
+    gap: 8,
   },
   suggestionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.iconTile,
     backgroundColor: 'rgba(255, 149, 0, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1863,26 +1903,26 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   suggestionName: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
-    marginBottom: 2,
+    marginBottom: 1,
   },
   suggestionAddress: {
-    fontSize: 12,
+    fontSize: 10,
     color: '#666',
   },
   suggestionDistance: {
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: '600',
     color: '#666',
   },
   recentSection: {
-    marginTop: 16,
+    marginTop: 10,
   },
   recentTitle: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '700',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   recentList: {
     flexDirection: 'row',
@@ -1890,15 +1930,14 @@ const styles = StyleSheet.create({
   recentChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.chip,
     marginRight: 8,
   },
   recentText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     maxWidth: 150,
   },
@@ -1906,40 +1945,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 16,
+    padding: 12,
     gap: 8,
   },
   loadingText: {
-    fontSize: 14,
+    fontSize: 12,
   },
   scheduleCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
-    borderRadius: 12,
+    padding: 13,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 11,
   },
   scheduleContent: {
     flex: 1,
-    marginLeft: 12,
+    marginLeft: 10,
   },
   scheduleLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     marginBottom: 2,
   },
   scheduleValue: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
   },
   cashbackSection: {
-    marginBottom: 16,
+    marginBottom: 11,
   },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '700',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   cashbackList: {
     flexDirection: 'row',
@@ -1948,40 +1987,40 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.chip,
     borderWidth: 1,
     marginRight: 8,
   },
   cashbackText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
   },
   fareCard: {
-    padding: 16,
-    borderRadius: 12,
+    padding: 13,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 11,
   },
   fareRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   fareLabel: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
   },
   fareValue: {
-    fontSize: 24,
+    fontSize: 20,
     fontWeight: '700',
   },
   fareDetails: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    paddingTop: 12,
+    paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: '#E0E0E0',
   },
@@ -1989,40 +2028,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   fareDetailLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     marginBottom: 4,
   },
   fareDetailValue: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
   cashbackDiscount: {
-    marginTop: 12,
-    paddingTop: 12,
+    marginTop: 10,
+    paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: '#E0E0E0',
   },
   cashbackDiscountText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: BRAND.primary,
   },
   bookButton: {
-    borderRadius: 12,
-    paddingVertical: 16,
+    borderRadius: RADIUS.button,
+    paddingVertical: 12,
     alignItems: 'center',
-    elevation: 4,
+    elevation: 6,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
+    shadowOffset: { width: 0, height:3 },
     shadowOpacity: 0.25,
-    shadowRadius: 4,
-    marginLeft: 20,
-    marginRight: 20,
+    shadowRadius: 6,
+    marginLeft: 0,
+    marginRight: 0,
+    marginTop: 6,
   },
   bookButtonText: {
-    color: '#000',
-    fontSize: 18,
+    color: '#190E02',
+    fontSize: 15,
     fontWeight: '700',
   },
   modalOverlay: {
@@ -2031,10 +2071,9 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalContent: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 16,
-    paddingBottom: 16,
+    borderTopLeftRadius: RADIUS.bottomSheet,
+    borderTopRightRadius: RADIUS.bottomSheet,
+    padding: 12,
     width: '100%',
     maxHeight: '85%',
   },
@@ -2042,60 +2081,60 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   modalTitle: {
-    fontSize: 18,
+    fontSize: 14,
     fontWeight: '700',
   },
   modalBody: {
-    gap: 10,
+    gap: 6,
     flexShrink: 1,
   },
   scheduleOption: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-start',
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 12,
+    padding: 10,
+    borderRadius: RADIUS.card,
+    borderWidth: 0.3,
+    gap: 8,
   },
   scheduleOptionText: {
-    fontSize: 16,
+    fontSize: 13,
     fontWeight: '600',
     flex: 1,
   },
   modalSectionTitle: {
-    fontSize: 14,
+    fontSize: 11,
     fontWeight: '600',
     marginTop: 0,
-    marginBottom: 12,
+    marginBottom: 6,
   },
   errorDialog: {
     width: '80%',
     maxWidth: 320,
-    borderRadius: 16,
-    padding: 20,
+    borderRadius: RADIUS.card,
+    padding: 18,
     alignItems: 'center',
     borderWidth: 1,
   },
   errorTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
-    marginTop: 12,
+    marginTop: 10,
   },
   errorMessage: {
-    fontSize: 14,
+    fontSize: 13,
     marginTop: 8,
     textAlign: 'center',
-    lineHeight: 20,
+    lineHeight: 18,
   },
   errorButton: {
-    marginTop: 16,
-    borderRadius: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
+    marginTop: 14,
+    borderRadius: RADIUS.button,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
   },
   errorButtonText: {
     color: '#000',
@@ -2110,11 +2149,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingVertical: 14,
     borderBottomWidth: 1,
   },
   mapPickerTitle: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
   },
   mapPickerContent: {
@@ -2128,11 +2167,11 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    padding: 16,
+    padding: 14,
     borderTopWidth: 1,
   },
   mapPickerInstructionsText: {
-    fontSize: 14,
+    fontSize: 13,
     textAlign: 'center',
   },
   // Inline map picker styles
@@ -2147,31 +2186,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   crosshairRing: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 2,
     backgroundColor: 'transparent',
     position: 'absolute',
   },
   crosshairDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     position: 'absolute',
   },
   crosshairStem: {
     width: 2,
-    height: 20,
+    height: 18,
     position: 'absolute',
-    marginTop: 40, // below crosshair center (half of ring height)
+    marginTop: 36, // below crosshair center (half of ring height)
   },
   mapPickerInlineHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 14,
+    paddingHorizontal: 18,
+    paddingBottom: 12,
     borderBottomWidth: 1,
     zIndex: 10,
     elevation: 6,
@@ -2181,14 +2220,14 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   mapPickerInlineBack: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     justifyContent: 'center',
     alignItems: 'center',
   },
   mapPickerInlineTitle: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
     flex: 1,
     textAlign: 'center',

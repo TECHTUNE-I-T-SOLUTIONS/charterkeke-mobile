@@ -29,6 +29,13 @@ import { useUpdateChecker } from '@/hooks/useUpdateChecker';
 import { UpdateCheckerModal } from '@/components/UpdateCheckerModal';
 import { getTourStorageKey } from '@/utils/appTour';
 import { getAppVersionLabel } from '@/utils/appInfo';
+import { SPACING, RADIUS, TYPE } from '@/constants/design';
+import Animated, {
+  useSharedValue,
+  withTiming,
+  useAnimatedStyle,
+  Easing,
+} from 'react-native-reanimated';
 
 interface ProfileData {
   id?: string;
@@ -71,6 +78,7 @@ export default function ProfileScreen() {
     reviewsGiven: 0,
     averageRatingGiven: 0,
   });
+  const [showProfilePictureModal, setShowProfilePictureModal] = useState(false);
 
   // Update checker
   const { isChecking, updateInfo, checkForUpdates, dismissUpdate } = useUpdateChecker();
@@ -290,21 +298,23 @@ export default function ProfileScreen() {
       <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
       <SafeAreaView style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Text style={[styles.headerTitle, { color: theme.colors.textPrimary }]}>Profile</Text>
+          <Text style={[TYPE.title, { color: theme.colors.textPrimary }]}>Profile</Text>
         </View>
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {/* Profile Header */}
           <View style={styles.profileSection}>
             <View style={styles.avatarContainer}>
-              <Image
-                source={{
-                  uri:
-                    profileData?.profile_picture_url ||
-                    `https://ui-avatars.com/api/?name=${profileData?.first_name || 'Rider'}&background=FF9101&color=000`,
-                }}
-                style={styles.avatar}
-              />
+              <TouchableOpacity onPress={() => setShowProfilePictureModal(true)} activeOpacity={0.8}>
+                <Image
+                  source={{
+                    uri:
+                      profileData?.profile_picture_url ||
+                      `https://ui-avatars.com/api/?name=${profileData?.first_name || 'Rider'}&background=FF9101&color=000`,
+                  }}
+                  style={styles.avatar}
+                />
+              </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.editBadge, { borderColor: theme.colors.card }]}
                 onPress={handlePickAndUploadAvatar}
@@ -331,172 +341,198 @@ export default function ProfileScreen() {
             ]}
           >
             <View style={styles.stat}>
-              <Text style={[styles.statNum, { color: theme.colors.textPrimary }]}>{rideStats.acceptedRides}</Text>
-              <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>Accepted</Text>
+              <Text style={[TYPE.cardTitle, { color: theme.colors.textPrimary }]}>{rideStats.acceptedRides}</Text>
+              <Text style={[TYPE.caption, { color: theme.colors.textSecondary }]}>Accepted</Text>
             </View>
             <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
             <View style={styles.stat}>
-              <Text style={[styles.statNum, { color: theme.colors.textPrimary }]}>{rideStats.completedRides}</Text>
-              <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>Completed</Text>
+              <Text style={[TYPE.cardTitle, { color: theme.colors.textPrimary }]}>{rideStats.completedRides}</Text>
+              <Text style={[TYPE.caption, { color: theme.colors.textSecondary }]}>Completed</Text>
             </View>
             <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
             <View style={styles.stat}>
-              <Text style={[styles.statNum, { color: theme.colors.textPrimary }]}>
-                {rideStats.reviewsGiven ? rideStats.averageRatingGiven.toFixed(1) : 'N/A'}
+              <Text style={[TYPE.cardTitle, { color: theme.colors.textPrimary }]}>
+                {rideStats.reviewsGiven > 0 ? rideStats.averageRatingGiven.toFixed(1) : '0'}
               </Text>
-              <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>Given</Text>
+              <Text style={[TYPE.caption, { color: theme.colors.textSecondary }]}>Stars Given</Text>
             </View>
             <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
             <View style={styles.stat}>
-              <Text style={[styles.statNum, { color: theme.colors.textPrimary }]}>{accountAge}</Text>
-              <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>Age</Text>
+              <Text style={[TYPE.cardTitle, { color: theme.colors.textPrimary }]}>{accountAge}</Text>
+              <Text style={[TYPE.caption, { color: theme.colors.textSecondary }]}>Age</Text>
             </View>
           </View>
 
           {/* Compact Menu Sections Organized by Importance */}
           <View style={styles.menuContainer}>
-            {/* HIERARCHY 1: APP PREFERENCES */}
-            <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>PREFERENCES</Text>
-
-            {/* Dark Mode Theme Toggle */}
+            {/* Preferences Section */}
+            <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>Preferences</Text>
             <View
               style={[
-                styles.menuItem,
+                styles.sectionCard,
                 { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
               ]}
             >
-              <View style={styles.menuLeft}>
-                <View style={[styles.iconBox, { backgroundColor: theme.colors.inputBackground }]}>
-                  <MaterialCommunityIcons
-                    name={isLight ? 'weather-sunny' : 'weather-night'}
-                    size={18}
-                    color={theme.colors.textPrimary}
-                  />
+              {/* Dark Mode Theme Toggle */}
+              <View style={styles.menuItem}>
+                <View style={styles.menuLeft}>
+                  <View style={[styles.iconBox, { backgroundColor: 'rgba(255,145,0,0.09)' }]}>
+                    <MaterialCommunityIcons
+                      name={isLight ? 'weather-sunny' : 'weather-night'}
+                      size={18}
+                      color={BRAND.primary}
+                    />
+                  </View>
+                  <Text style={[TYPE.body, { color: theme.colors.textPrimary }]}>Dark mode</Text>
                 </View>
-                <Text style={[styles.menuText, { color: theme.colors.textPrimary }]}>Dark Mode</Text>
+                <Switch
+                  value={!isLight}
+                  onValueChange={() => toggleTheme()}
+                  trackColor={{ true: BRAND.primary, false: theme.colors.border }}
+                  thumbColor="#FFF"
+                />
               </View>
-              <Switch
-                value={!isLight}
-                onValueChange={() => toggleTheme()}
-                trackColor={{ true: BRAND.primary, false: theme.colors.border }}
-                thumbColor="#FFF"
-              />
+
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+
+              {/* Notifications Toggle */}
+              <View style={styles.menuItem}>
+                <View style={styles.menuLeft}>
+                  <View style={[styles.iconBox, { backgroundColor: 'rgba(255,145,0,0.09)' }]}>
+                    <MaterialCommunityIcons name="bell-outline" size={18} color={BRAND.primary} />
+                  </View>
+                  <View>
+                    <Text style={[TYPE.body, { color: theme.colors.textPrimary }]}>Notifications</Text>
+                    <Text style={[TYPE.caption, { color: theme.colors.textSecondary, marginTop: 1 }]}>✓ Enabled</Text>
+                  </View>
+                </View>
+                <Switch
+                  value={notifEnabled}
+                  onValueChange={setNotifEnabled}
+                  trackColor={{ true: BRAND.primary, false: theme.colors.border }}
+                  thumbColor="#FFF"
+                />
+              </View>
             </View>
 
-            {/* Notifications Toggle */}
+            {/* Account & Details Section */}
+            <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>Account & details</Text>
             <View
               style={[
-                styles.menuItem,
+                styles.sectionCard,
                 { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
               ]}
             >
-              <View style={styles.menuLeft}>
-                <View style={[styles.iconBox, { backgroundColor: theme.colors.inputBackground }]}>
-                  <MaterialCommunityIcons name="bell-outline" size={18} color={theme.colors.textPrimary} />
-                </View>
-                <Text style={[styles.menuText, { color: theme.colors.textPrimary }]}>Notifications</Text>
-              </View>
-              <Switch
-                value={notifEnabled}
-                onValueChange={setNotifEnabled}
-                trackColor={{ true: BRAND.primary, false: theme.colors.border }}
-                thumbColor="#FFF"
+              <MenuItem
+                icon="account-outline"
+                label="Edit profile"
+                onPress={() => router.push('/rider/edit-profile')}
+                theme={theme}
+              />
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+              <MenuItemWithSub
+                icon="account-multiple-plus"
+                label="Referrals"
+                subLabel={referralCode}
+                onPress={() => router.push('/rider/referrals')}
+                theme={theme}
+              />
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+              <MenuItem
+                icon="message-outline"
+                label="Messages"
+                onPress={() => router.push('/rider/messages')}
+                theme={theme}
+              />
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+              <MenuItem
+                icon="star-outline"
+                label="My reviews"
+                onPress={() => router.push('/rider/my-reviews')}
+                theme={theme}
               />
             </View>
 
-            {/* HIERARCHY 2: ACCOUNT & PERSONAL DETAILS */}
-            <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: 18 }]}>
-              ACCOUNT & DETAILS
-            </Text>
-            <MenuItem
-              icon="account-outline"
-              label="Edit Profile"
-              onPress={() => router.push('/rider/edit-profile')}
-              theme={theme}
-            />
-            <MenuItemWithSub
-              icon="account-multiple-plus"
-              label="Referrals"
-              subLabel={referralCode}
-              onPress={() => router.push('/rider/referrals')}
-              theme={theme}
-            />
-            <MenuItem
-              icon="message-outline"
-              label="Messages"
-              onPress={() => router.push('/rider/messages')}
-              theme={theme}
-            />
-            <MenuItem
-              icon="star-outline"
-              label="My Reviews"
-              onPress={() => router.push('/rider/my-reviews')}
-              theme={theme}
-            />
-
-            {/* HIERARCHY 3: SAFETY, LEGAL & SUPPORT */}
-            <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: 18 }]}>
-              SAFETY, LEGAL & SUPPORT
-            </Text>
-            <MenuItem
-              icon="shield-check-outline"
-              label="Privacy & Security"
-              onPress={() => router.push('/rider/privacy-settings')}
-              theme={theme}
-            />
-            <MenuItem
-              icon="file-document-outline"
-              label="Terms of Use"
-              onPress={() => router.push('/rider/terms')}
-              theme={theme}
-            />
-            <MenuItem
-              icon="help-circle-outline"
-              label="FAQ"
-              onPress={() => router.push('/rider/faq')}
-              theme={theme}
-            />
-            <MenuItem
-              icon="information-outline"
-              label="About Charter Keke"
-              onPress={() => router.push('/rider/about')}
-              theme={theme}
-            />
-            <MenuItem
-              icon="map-marker-question-outline"
-              label="Take App Tour"
-              onPress={handleReplayTour}
-              theme={theme}
-            />
-            <MenuItem
-              icon="cloud-download-outline"
-              label="Check for Updates"
-              onPress={handleCheckUpdates}
-              theme={theme}
-              loading={isChecking}
-            />
-
-            {/* HIERARCHY 4: ACCOUNT MANAGEMENT */}
-            <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: 18 }]}>
-              ACCOUNT MANAGEMENT
-            </Text>
-            <TouchableOpacity
-              style={[styles.logoutBtn, { borderColor: COLORS.light.destructive }]}
-              onPress={() => setShowLogout(true)}
-              activeOpacity={0.8}
+            {/* Safety, Legal & Support Section */}
+            <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>Safety, legal & support</Text>
+            <View
+              style={[
+                styles.sectionCard,
+                { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
+              ]}
             >
-              <MaterialCommunityIcons name="logout" size={18} color={COLORS.light.destructive} />
-              <Text style={{ color: COLORS.light.destructive, fontWeight: '700', fontSize: 13 }}>Log Out</Text>
-            </TouchableOpacity>
+              <MenuItem
+                icon="shield-check-outline"
+                label="Privacy & security"
+                onPress={() => router.push('/rider/privacy-settings')}
+                theme={theme}
+              />
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+              <MenuItem
+                icon="file-document-outline"
+                label="Terms of use"
+                onPress={() => router.push('/rider/terms')}
+                theme={theme}
+              />
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+              <MenuItem
+                icon="help-circle-outline"
+                label="FAQ & Support"
+                onPress={() => router.push('/rider/faq')}
+                theme={theme}
+              />
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+              <MenuItem
+                icon="information-outline"
+                label="About Charter Keke"
+                onPress={() => router.push('/rider/about')}
+                theme={theme}
+              />
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+              <MenuItem
+                icon="map-marker-question-outline"
+                label="Take app tour"
+                onPress={handleReplayTour}
+                theme={theme}
+              />
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+              <MenuItem
+                icon="cloud-download-outline"
+                label="Check for updates"
+                onPress={handleCheckUpdates}
+                theme={theme}
+                loading={isChecking}
+              />
+            </View>
 
-            <MenuItem
-              icon="delete-outline"
-              label="Delete Account"
-              onPress={() => setShowDeleteAccount(true)}
-              theme={theme}
-              danger
-              loading={deletingAccount}
-            />
+            {/* Account Management Section */}
+            <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>Account management</Text>
+            <View
+              style={[
+                styles.sectionCard,
+                { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
+              ]}
+            >
+              <TouchableOpacity
+                style={[styles.logoutBtn, { borderColor: COLORS.light.destructive }]}
+                onPress={() => setShowLogout(true)}
+                activeOpacity={0.8}
+              >
+                <MaterialCommunityIcons name="logout" size={18} color={COLORS.light.destructive} />
+                <Text style={{ color: COLORS.light.destructive, fontWeight: '700', fontSize: 13 }}>Log Out</Text>
+              </TouchableOpacity>
+
+              <View style={[styles.menuDivider, { backgroundColor: theme.colors.border }]} />
+
+              <MenuItem
+                icon="delete-outline"
+                label="Delete account"
+                onPress={() => setShowDeleteAccount(true)}
+                theme={theme}
+                danger
+                loading={deletingAccount}
+              />
+            </View>
 
             <Text style={[styles.versionText, { color: theme.colors.textSecondary }]}>
               {getAppVersionLabel()}
@@ -561,30 +597,79 @@ export default function ProfileScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Profile Picture Modal */}
+      <Modal
+        visible={showProfilePictureModal}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setShowProfilePictureModal(false)}
+      >
+        <ProfilePictureModal
+          imageUrl={
+            profileData?.profile_picture_url ||
+            `https://ui-avatars.com/api/?name=${profileData?.first_name || 'Rider'}&background=FF9101&color=000`
+          }
+          onClose={() => setShowProfilePictureModal(false)}
+        />
+      </Modal>
     </View>
   );
 }
+
+const ProfilePictureModal = ({ imageUrl, onClose }: { imageUrl: string; onClose: () => void }) => {
+  const scaleValue = useSharedValue(0);
+  const opacityValue = useSharedValue(0);
+
+  React.useEffect(() => {
+    scaleValue.value = withTiming(1, { duration: 300, easing: Easing.out(Easing.ease) });
+    opacityValue.value = withTiming(1, { duration: 300 });
+  }, []);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scaleValue.value }],
+    opacity: opacityValue.value,
+  }));
+
+  const handleBack = () => {
+    scaleValue.value = withTiming(0, { duration: 200, easing: Easing.in(Easing.ease) });
+    opacityValue.value = withTiming(0, { duration: 200 });
+    setTimeout(onClose, 200);
+  };
+
+  return (
+    <View style={styles.profileModalOverlay}>
+      <Animated.View style={[styles.profileModalContent, animatedStyle]}>
+        <TouchableOpacity style={styles.profileModalBack} onPress={handleBack}>
+          <MaterialCommunityIcons name="arrow-left" size={24} color="#FFF" />
+        </TouchableOpacity>
+        <Image source={{ uri: imageUrl }} style={styles.profileModalImage} resizeMode="contain" />
+      </Animated.View>
+    </View>
+  );
+};
 
 const MenuItem = ({ icon, label, onPress, theme, loading, danger }: any) => (
   <TouchableOpacity
     onPress={onPress}
     disabled={loading}
     activeOpacity={0.7}
-    style={[styles.menuItem, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}
+    style={[styles.menuItem]}
   >
     <View style={styles.menuLeft}>
-      <View style={[styles.iconBox, { backgroundColor: theme.colors.inputBackground }]}>
+      <View style={[styles.iconBox, { backgroundColor: danger ? 'rgba(255,92,88,0.09)' : 'rgba(255,145,0,0.09)' }]}>
         {loading ? (
-          <ActivityIndicator size="small" color={danger ? COLORS.light.destructive : theme.colors.textPrimary} />
+          <ActivityIndicator size="small" color={danger ? COLORS.light.destructive : BRAND.primary} />
         ) : (
           <MaterialCommunityIcons
             name={icon}
             size={18}
-            color={danger ? COLORS.light.destructive : theme.colors.textPrimary}
+            color={danger ? COLORS.light.destructive : BRAND.primary}
           />
         )}
       </View>
-      <Text style={[styles.menuText, { color: danger ? COLORS.light.destructive : theme.colors.textPrimary }]}>
+      <Text style={[TYPE.body, { color: danger ? COLORS.light.destructive : theme.colors.textPrimary }]}>
         {label}
       </Text>
     </View>
@@ -603,16 +688,16 @@ const MenuItemWithSub = ({ icon, label, subLabel, onPress, theme }: any) => {
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.7}
-      style={[styles.menuItem, { backgroundColor: theme.colors.card, borderColor: theme.colors.border }]}
+      style={[styles.menuItem]}
     >
       <View style={styles.menuLeft}>
-        <View style={[styles.iconBox, { backgroundColor: theme.colors.inputBackground }]}>
-          <MaterialCommunityIcons name={icon} size={18} color={theme.colors.textPrimary} />
+        <View style={[styles.iconBox, { backgroundColor: 'rgba(255,145,0,0.09)' }]}>
+          <MaterialCommunityIcons name={icon} size={18} color={BRAND.primary} />
         </View>
         <View>
-          <Text style={[styles.menuText, { color: theme.colors.textPrimary }]}>{label}</Text>
+          <Text style={[TYPE.body, { color: theme.colors.textPrimary }]}>{label}</Text>
           {safeLabel ? (
-            <Text style={{ color: theme.colors.textSecondary, fontSize: 11, marginTop: 1 }}>{safeLabel}</Text>
+            <Text style={[TYPE.caption, { color: theme.colors.textSecondary, marginTop: 1 }]}>{safeLabel}</Text>
           ) : null}
         </View>
       </View>
@@ -624,57 +709,72 @@ const MenuItemWithSub = ({ icon, label, subLabel, onPress, theme }: any) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
   },
-  headerTitle: { fontSize: 22, fontWeight: '800' },
+  headerTitle: { fontSize: 24, fontWeight: '700' },
   content: { paddingBottom: 62 },
   profileSection: { alignItems: 'center', marginTop: 4, marginBottom: 8 },
-  avatarContainer: { position: 'relative', marginBottom: 10 },
-  avatar: { width: 88, height: 88, borderRadius: 44, borderWidth: 3, borderColor: BRAND.primary },
+  avatarContainer: { position: 'relative', marginBottom: 8 },
+  avatar: { width: 72, height: 72, borderRadius: 36, borderWidth: 2, borderColor: BRAND.primary },
   editBadge: {
     position: 'absolute',
     bottom: 0,
     right: 0,
     backgroundColor: BRAND.primary,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
     borderColor: '#FFF',
   },
   uploadingText: { fontSize: 11, marginTop: -4, marginBottom: 4, fontWeight: '500' },
-  name: { fontSize: 20, fontWeight: '800', marginBottom: 2 },
+  name: { fontSize: 18, fontWeight: '700', marginBottom: 2 },
   email: { fontSize: 13 },
   statsContainer: {
     flexDirection: 'row',
-    marginHorizontal: 20,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
+    marginHorizontal: 18,
+    borderRadius: RADIUS.card,
+    paddingVertical: 13,
+    paddingHorizontal: 13,
     borderWidth: 1,
-    marginBottom: 18,
+    marginBottom: 11,
   },
   stat: { flex: 1, alignItems: 'center' },
   statNum: { fontSize: 16, fontWeight: '700', marginBottom: 2 },
   statLabel: { fontSize: 11 },
   divider: { width: 1, height: '100%' },
-  menuContainer: { paddingHorizontal: 20 },
-  sectionLabel: { fontSize: 11, fontWeight: '800', marginBottom: 6, marginLeft: 2, letterSpacing: 0.5 },
+  menuContainer: { paddingHorizontal: 18 },
+  sectionCard: {
+    borderRadius: RADIUS.card,
+    borderWidth: 1,
+    padding: 10,
+    marginBottom: 11,
+  },
+  sectionTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 6,
+    marginLeft: 2,
+  },
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 6,
+    height: 48,
     paddingHorizontal: 10,
     borderRadius: 8,
-    marginBottom: 4,
-    borderWidth: 1,
+    marginBottom: 0,
+  },
+  menuDivider: {
+    height: 0.5,
+    width: 'auto',
+    marginVertical: 0,
   },
   menuLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconBox: { width: 32, height: 32, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
+  iconBox: { width: 34, height: 34, borderRadius: RADIUS.iconTile, justifyContent: 'center', alignItems: 'center' },
   menuText: { fontSize: 13, fontWeight: '600' },
   logoutBtn: {
     flexDirection: 'row',
@@ -683,7 +783,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 10,
     borderWidth: 1,
-    marginBottom: 6,
+    marginBottom: 0,
     gap: 8,
   },
   versionText: { textAlign: 'center', fontSize: 11, fontWeight: '600', marginTop: 14, marginBottom: 8 },
@@ -698,10 +798,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 26,
     paddingHorizontal: 28,
-    borderRadius: 18,
+    borderRadius: 28,
     gap: 10,
     minWidth: 210,
   },
   logoutOverlayTitle: { fontSize: 15, fontWeight: '800' },
   logoutOverlaySubtitle: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  profileModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  profileModalContent: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  profileModalBack: {
+    position: 'absolute',
+    top: 50,
+    left: 20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1,
+  },
+  profileModalImage: {
+    width: '100%',
+    height: '100%',
+  },
 });

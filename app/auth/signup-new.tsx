@@ -211,10 +211,13 @@ export default function SignupMultiStepScreen() {
   useEffect(() => {
     triggerStepAnimation();
 
+    const loops: Animated.CompositeAnimation[] = [];
+    const timers: ReturnType<typeof setTimeout>[] = [];
+
     // === LIVE AMBIENT ===
 
     // Floating orb 1
-    Animated.loop(
+    loops.push(Animated.loop(
       Animated.sequence([
         Animated.parallel([
           Animated.timing(orb1Y, {
@@ -255,10 +258,10 @@ export default function SignupMultiStepScreen() {
           }),
         ]),
       ])
-    ).start();
+    ));
 
     // Floating orb 2
-    Animated.loop(
+    loops.push(Animated.loop(
       Animated.sequence([
         Animated.parallel([
           Animated.timing(orb2Y, {
@@ -299,10 +302,10 @@ export default function SignupMultiStepScreen() {
           }),
         ]),
       ])
-    ).start();
+    ));
 
     // Active step indicator pulse
-    Animated.loop(
+    loops.push(Animated.loop(
       Animated.sequence([
         Animated.parallel([
           Animated.timing(activeStepPulse, {
@@ -331,10 +334,10 @@ export default function SignupMultiStepScreen() {
           }),
         ]),
       ])
-    ).start();
+    ));
 
     // Role card gentle glow
-    Animated.loop(
+    loops.push(Animated.loop(
       Animated.sequence([
         Animated.timing(roleGlow1, {
           toValue: 1,
@@ -349,10 +352,10 @@ export default function SignupMultiStepScreen() {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    ));
 
-    setTimeout(() => {
-      Animated.loop(
+    timers.push(setTimeout(() => {
+      loops.push(Animated.loop(
         Animated.sequence([
           Animated.timing(roleGlow2, {
             toValue: 1,
@@ -367,11 +370,11 @@ export default function SignupMultiStepScreen() {
             useNativeDriver: true,
           }),
         ])
-      ).start();
-    }, 1200);
+      ));
+    }, 1200));
 
     // Button breathing
-    Animated.loop(
+    loops.push(Animated.loop(
       Animated.sequence([
         Animated.timing(buttonBreath, {
           toValue: 1.015,
@@ -386,10 +389,10 @@ export default function SignupMultiStepScreen() {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    ));
 
     // Safety banner icon pulse
-    Animated.loop(
+    loops.push(Animated.loop(
       Animated.sequence([
         Animated.timing(safetyPulse, {
           toValue: 1.15,
@@ -404,10 +407,10 @@ export default function SignupMultiStepScreen() {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    ));
 
     // Camera circle pulse
-    Animated.loop(
+    loops.push(Animated.loop(
       Animated.sequence([
         Animated.timing(cameraPulse, {
           toValue: 1.06,
@@ -422,12 +425,12 @@ export default function SignupMultiStepScreen() {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    ));
 
     // Password strength dots staggered pulse
     strengthDotScale.forEach((anim, index) => {
-      setTimeout(() => {
-        Animated.loop(
+      timers.push(setTimeout(() => {
+        loops.push(Animated.loop(
           Animated.sequence([
             Animated.timing(anim, {
               toValue: 1.4,
@@ -442,9 +445,14 @@ export default function SignupMultiStepScreen() {
               useNativeDriver: true,
             }),
           ])
-        ).start();
-      }, index * 300);
+        ));
+      }, index * 300));
     });
+    loops.forEach((loop) => loop.start());
+    return () => {
+      timers.forEach(clearTimeout);
+      loops.forEach((loop) => loop.stop());
+    };
   }, []);
 
   // Trigger step animation on step change

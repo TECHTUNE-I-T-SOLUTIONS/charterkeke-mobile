@@ -59,7 +59,7 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
   // Pulsing animation for live markers
   useEffect(() => {
     if (isTrackingLive) {
-      Animated.loop(
+      const pulse = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, {
             toValue: 1,
@@ -72,7 +72,9 @@ export const LocationMapModal: React.FC<LocationMapModalProps> = ({
             useNativeDriver: false,
           }),
         ])
-      ).start();
+      );
+      pulse.start();
+      return () => pulse.stop();
     }
   }, [isTrackingLive, pulseAnim]);
 

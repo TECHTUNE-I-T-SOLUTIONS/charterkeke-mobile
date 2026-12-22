@@ -75,6 +75,8 @@ export default function RidesListScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<DriverRideTab>('all');
   const [acceptingRideId, setAcceptingRideId] = useState<string | null>(null);
+  const [decliningRideId, setDecliningRideId] = useState<string | null>(null);
+  const [dismissedRideIds, setDismissedRideIds] = useState<string[]>([]);
   const [showAcceptedModal, setShowAcceptedModal] = useState(false);
   const [acceptedRideId, setAcceptedRideId] = useState<string | null>(null);
   const [driverStatus, setDriverStatus] = useState<'online' | 'offline' | 'busy' | null>(null);
@@ -135,7 +137,13 @@ export default function RidesListScreen() {
   };
 
   const fetchRides = async (showLoader: boolean = true, cacheKey?: string, statusArg?: 'online' | 'offline' | 'busy') => {
+    // Ensure driver status is fetched before loading rides for the "All" tab
     const resolvedStatus = statusArg ?? driverStatus;
+    if (!resolvedStatus && !statusArg) {
+      const status = await fetchDriverStatus(true);
+      return fetchRides(showLoader, cacheKey, status);
+    }
+
     try {
       if (showLoader) setLoading(true);
       let data;
@@ -227,7 +235,7 @@ export default function RidesListScreen() {
         data = await supabaseService.getDriverRideHistory(driverId, 1, 20);
       }
       
-      const nextRides = Array.isArray(data) ? data : [];
+      const nextRides = (Array.isArray(data) ? data : []).filter((r: any) => !dismissedRideIds.includes(r.id));
       setRides(nextRides);
       
       // Update widget storage for available rides (non-blocking)
@@ -381,6 +389,22 @@ export default function RidesListScreen() {
     }
   };
 
+  const handleDeclineRide = async (ride: RideItem) => {
+    if (decliningRideId || acceptingRideId) return;
+
+    try {
+      setDecliningRideId(ride.id);
+      await apiService.rejectRide(ride.id, 'declined_by_driver').catch(() => {});
+      setDismissedRideIds((prev) => [...prev, ride.id]);
+      setRides((prev) => prev.filter((r) => r.id !== ride.id));
+      showSuccess('Ride Declined', 'The ride has been removed from your list.');
+    } catch {
+      setRides((prev) => prev.filter((r) => r.id !== ride.id));
+    } finally {
+      setDecliningRideId(null);
+    }
+  };
+
   const handleViewRideDetails = () => {
     setShowAcceptedModal(false);
     if (acceptedRideId) {
@@ -401,6 +425,7 @@ export default function RidesListScreen() {
     const isPendingRequest = status === 'pending' || status === 'dispatched';
     const showAcceptActions = isAvailable || isPendingRequest;
     const isAccepting = acceptingRideId === item.id;
+    const isDeclining = decliningRideId === item.id;
     const isOffline = driverStatus !== 'online';
     const canAccept = !hasActiveRide && !isOffline;
 
@@ -438,32 +463,38 @@ export default function RidesListScreen() {
         <View style={styles.routeContainer}>
             <View style={styles.timeline}>
                <View style={[styles.dot, { backgroundColor: BRAND.primary }]} />
-               <View style={[styles.line, { backgroundColor: theme.colors.border }]} />
+               <View style={[styles.line, { borderStyle: 'dashed', borderLeftWidth: 1, borderColor: theme.colors.border }]} />
                <View style={[styles.square, { borderColor: theme.colors.textPrimary }]} />
             </View>
             <View style={styles.addresses}>
                <Text numberOfLines={1} style={[styles.addressText, { color: theme.colors.textPrimary }]}>{item.pickup_zone}</Text>
-               <View style={{ height: 16 }} />
+               <View style={{ height: 8 }} />
                <Text numberOfLines={1} style={[styles.addressText, { color: theme.colors.textPrimary }]}>{item.destination_zone}</Text>
             </View>
         </View>
 
-        <View style={[styles.metaRow, { backgroundColor: theme.colors.inputBackground }]}>
-           <View style={styles.metaItem}>
-              <Text style={[styles.metaLabel, { color: theme.colors.textSecondary }]}>Distance</Text>
-              <Text style={[styles.metaValue, { color: theme.colors.textPrimary }]}>{item.distance_km?.toFixed(1) || '-'} km</Text>
-           </View>
-           <View style={styles.metaItem}>
-              <Text style={[styles.metaLabel, { color: theme.colors.textSecondary }]}>Duration</Text>
-              <Text style={[styles.metaValue, { color: theme.colors.textPrimary }]}>{item.duration_minutes || (item.distance_km ? Math.max(1, Math.round(Number(item.distance_km) * 2.5)) : '-')} min</Text>
-           </View>
-        </View>
+        <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
 
-        <View style={[styles.dateRow, { backgroundColor: theme.colors.inputBackground }]}>
-           <MaterialCommunityIcons name="calendar-clock" size={14} color={theme.colors.textSecondary} />
-           <Text style={[styles.dateText, { color: theme.colors.textSecondary }]}>
+        <View style={[styles.cardFooter, { borderTopColor: theme.colors.border }]}>
+          <View style={styles.footerMeta}>
+            <View style={styles.footerMetaItem}>
+              <MaterialCommunityIcons name="map-marker-distance" size={14} color={theme.colors.textSecondary} />
+              <Text style={[styles.footerMetaText, { color: theme.colors.textSecondary, marginLeft: 4 }]}>
+                {item.distance_km?.toFixed(1) || '-'} km
+              </Text>
+            </View>
+            <View style={styles.footerMetaItem}>
+              <MaterialCommunityIcons name="clock-outline" size={14} color={theme.colors.textSecondary} />
+              <Text style={[styles.footerMetaText, { color: theme.colors.textSecondary, marginLeft: 4 }]}>
+                {item.duration_minutes || (item.distance_km ? Math.max(1, Math.round(Number(item.distance_km) * 2.5)) : '-')} min
+              </Text>
+            </View>
+          </View>
+          <View style={styles.footerDate}>
+            <MaterialCommunityIcons name="calendar-outline" size={14} color={theme.colors.textSecondary} />
+            <MaterialCommunityIcons name="clock-outline" size={14} color={theme.colors.textSecondary} style={{ marginLeft: 4 }} />
+            <Text style={[styles.footerDateText, { color: theme.colors.textSecondary, marginLeft: 4 }]}>
               {(() => {
-                // Try completed_at first (for history), then created_at, then pickup_time
                 const dateToUse = item.completed_at || item.created_at || item.pickup_time;
                 if (!dateToUse) return 'N/A';
                 try {
@@ -474,13 +505,25 @@ export default function RidesListScreen() {
                   return 'Invalid date';
                 }
               })()}
-           </Text>
+            </Text>
+          </View>
         </View>
 
         {showAcceptActions && (
           <View style={styles.actionRow}>
-            <TouchableOpacity disabled={isAccepting} onPress={() => {}} style={[styles.actionBtn, { borderColor: theme.colors.border, opacity: isAccepting ? 0.55 : 1 }]}>
-               <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>Decline</Text>
+            <TouchableOpacity
+              disabled={isAccepting || isDeclining}
+              onPress={() => handleDeclineRide(item)}
+              style={[styles.actionBtn, { borderColor: theme.colors.border, opacity: (isAccepting || isDeclining) ? 0.55 : 1 }]}
+            >
+              {isDeclining ? (
+                <View style={styles.acceptingRow}>
+                  <ActivityIndicator size="small" color={theme.colors.textSecondary} />
+                  <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>Declining...</Text>
+                </View>
+              ) : (
+                <Text style={[styles.actionText, { color: theme.colors.textSecondary }]}>Decline</Text>
+              )}
             </TouchableOpacity>
             {isOffline ? (
               <TouchableOpacity
@@ -630,14 +673,20 @@ const styles = StyleSheet.create({
   fareText: { fontSize: 16, fontWeight: '700' },
   statusBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginTop: 4 },
   statusText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
-  divider: { height: 1, marginVertical: 12 },
   routeContainer: { flexDirection: 'row', marginBottom: 12 },
   timeline: { alignItems: 'center', marginRight: 12, paddingTop: 4 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  line: { width: 1, flex: 1, marginVertical: 4 },
+  line: { width: 1, flex: 1, marginVertical: 4, borderLeftWidth: 1, borderStyle: 'dashed' },
   square: { width: 8, height: 8, borderWidth: 1 },
-  addresses: { flex: 1, justifyContent: 'space-between' },
+  addresses: { flex: 1 },
   addressText: { fontSize: 14, fontWeight: '500' },
+  divider: { height: 1, marginVertical: 12 },
+  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, borderTopWidth: 1 },
+  footerMeta: { flexDirection: 'row', gap: 12 },
+  footerMetaItem: { flexDirection: 'row', alignItems: 'center' },
+  footerMetaText: { fontSize: 11 },
+  footerDate: { flexDirection: 'row', alignItems: 'center' },
+  footerDateText: { fontSize: 11 },
   metaRow: { flexDirection: 'row', borderRadius: 8, padding: 8, justifyContent: 'space-between' },
   metaItem: { alignItems: 'center', flex: 1 },
   metaLabel: { fontSize: 10 },

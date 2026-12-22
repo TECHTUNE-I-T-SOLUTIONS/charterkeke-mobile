@@ -21,7 +21,7 @@ const SkeletonLoader = ({
   const colors = isDark ? COLORS.dark : COLORS.light;
 
   useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
           toValue: 1,
@@ -34,7 +34,9 @@ const SkeletonLoader = ({
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, [pulse]);
 
   const opacity = pulse.interpolate({

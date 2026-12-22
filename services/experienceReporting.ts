@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as SecureStore from 'expo-secure-store';
+import { secureStorage, AUTH_TOKEN_KEY } from './auth';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { apiService } from '@/services/api';
@@ -132,7 +132,7 @@ export async function flushExperienceQueue(): Promise<void> {
   }
   // The reports endpoint is authenticated. After logout there is no session left,
   // so skip the send (the queue is kept for the next login) instead of firing a 401.
-  if (!(await SecureStore.getItemAsync('authToken'))) return;
+  if (!(await secureStorage.getItem(AUTH_TOKEN_KEY))) return;
   flushInProgress = true;
   try {
     const stored = await AsyncStorage.getItem(QUEUE_KEY);

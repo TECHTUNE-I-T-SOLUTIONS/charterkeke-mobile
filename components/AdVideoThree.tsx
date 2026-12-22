@@ -26,7 +26,7 @@ export function AdVideoThree({ onBookNowPress, onSkip }: AdVideoThreeProps = {})
   // No audio - ads are now silent for session resumption flow
   // Entrance animations with bouncing effects
   useEffect(() => {
-    Animated.sequence([
+    const entrance = Animated.sequence([
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 600,
@@ -53,16 +53,22 @@ export function AdVideoThree({ onBookNowPress, onSkip }: AdVideoThreeProps = {})
           ])
         ),
       ]),
-    ]).start();
+    ]);
+    entrance.start();
 
     // Continuous rotation for decorative elements
-    Animated.loop(
+    const rotate = Animated.loop(
       Animated.timing(rotateAnim, {
         toValue: 1,
         duration: 20000,
         useNativeDriver: true,
       })
-    ).start();
+    );
+    rotate.start();
+    return () => {
+      entrance.stop();
+      rotate.stop();
+    };
   }, [fadeAnim, bounceAnim, slideAnim, rotateAnim]);
 
   return (

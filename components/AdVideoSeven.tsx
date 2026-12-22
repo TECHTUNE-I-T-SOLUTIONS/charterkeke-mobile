@@ -72,7 +72,7 @@ export function AdVideoSeven({ onBookNowPress, onSkip }: AdVideoSevenProps = {})
     ]).start();
 
     // Pulse animation for hearts
-    Animated.loop(
+    const pulse = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1.15,
@@ -85,7 +85,9 @@ export function AdVideoSeven({ onBookNowPress, onSkip }: AdVideoSevenProps = {})
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    pulse.start();
+    return () => pulse.stop();
   }, [fadeAnim, slideAnim, scaleAnim, pulseAnim]);
 
   const handleDismiss = async () => {

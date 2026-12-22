@@ -22,6 +22,8 @@ import { useAuth } from '@context/AuthContext';
 import { useTheme } from '@context/ThemeContext';
 import { ThemeToggle } from '@components/ThemeToggle';
 import { BRAND } from '@utils/colors';
+import { apiService } from '@/services/api';
+import { LegalDocumentView } from '@/components/LegalDocumentView';
 
 const { width } = Dimensions.get('window');
 const scale = (size: number) => (width / 375) * size;
@@ -95,6 +97,26 @@ export default function LoginScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [focusedInput, setFocusedInput] = useState<string | null>(null);
   const [legalModal, setLegalModal] = useState<'terms' | 'privacy' | 'agreement' | null>(null);
+  const [legalDocument, setLegalDocument] = useState<any>(null);
+  const [legalLoading, setLegalLoading] = useState(false);
+  const [legalError, setLegalError] = useState<string | null>(null);
+
+  const openLegalDocument = useCallback(async (slug: 'terms' | 'privacy' | 'agreement') => {
+    setLegalModal(slug);
+    setLegalDocument(null);
+    setLegalError(null);
+    setLegalLoading(true);
+    try {
+      const response = await apiService.getLegalDocument(slug);
+      const document = response?.document || response;
+      if (!document?.body) throw new Error('This document is currently unavailable.');
+      setLegalDocument(document);
+    } catch (error: any) {
+      setLegalError(error?.message || 'This document is currently unavailable.');
+    } finally {
+      setLegalLoading(false);
+    }
+  }, []);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(20)).current;
@@ -245,15 +267,15 @@ export default function LoginScreen() {
                 <View style={styles.consentWrap}>
                   <Text style={[styles.consentText, { color: theme.colors.textSecondary }]}>
                     By logging in, you agree to our{' '}
-                    <Text style={[styles.consentLink, { color: BRAND.primary }]} onPress={() => setLegalModal('terms')}>
+                    <Text style={[styles.consentLink, { color: BRAND.primary }]} onPress={() => void openLegalDocument('terms')}>
                       Terms of Use
                     </Text>
                     ,{' '}
-                    <Text style={[styles.consentLink, { color: BRAND.primary }]} onPress={() => setLegalModal('privacy')}>
+                    <Text style={[styles.consentLink, { color: BRAND.primary }]} onPress={() => void openLegalDocument('privacy')}>
                       Privacy Policy
                     </Text>
                     {' '}and{' '}
-                    <Text style={[styles.consentLink, { color: BRAND.primary }]} onPress={() => setLegalModal('agreement')}>
+                    <Text style={[styles.consentLink, { color: BRAND.primary }]} onPress={() => void openLegalDocument('agreement')}>
                       User Agreement
                     </Text>
                     .
@@ -292,19 +314,18 @@ export default function LoginScreen() {
                 />
               </View>
               <Text style={[styles.legalTitle, { color: theme.colors.textPrimary }]}>
-                {legalModal === 'privacy' ? 'Privacy Policy' : legalModal === 'agreement' ? 'User Agreement' : 'Terms of Use'}
+                {legalDocument?.title || (legalModal === 'privacy' ? 'Privacy Policy' : legalModal === 'agreement' ? 'User Agreement' : 'Terms of Use')}
               </Text>
               <TouchableOpacity onPress={() => setLegalModal(null)} style={styles.legalClose}>
                 <MaterialCommunityIcons name="close" size={22} color={theme.colors.textSecondary} />
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.legalScroll} showsVerticalScrollIndicator={false}>
-              {(legalModal === 'privacy' ? PRIVACY_POLICY : legalModal === 'agreement' ? USER_AGREEMENT : TERMS_OF_USE).map((section) => (
-                <View key={section.title} style={styles.legalSection}>
-                  <Text style={[styles.legalSectionTitle, { color: theme.colors.textPrimary }]}>{section.title}</Text>
-                  <Text style={[styles.legalBody, { color: theme.colors.textSecondary }]}>{section.body}</Text>
-                </View>
-              ))}
+              {legalLoading ? (
+                <ActivityIndicator color={BRAND.primary} style={{ marginVertical: 24 }} />
+              ) : (
+                <LegalDocumentView document={legalDocument} error={legalError} />
+              )}
             </ScrollView>
             <TouchableOpacity onPress={() => setLegalModal(null)} style={[styles.legalButton, { backgroundColor: BRAND.primary }]}>
               <Text style={styles.legalButtonText}>I Understand</Text>
@@ -315,28 +336,6 @@ export default function LoginScreen() {
     </View>
   );
 }
-
-const TERMS_OF_USE = [
-  { title: 'Use of Charter Keke', body: 'Charter Keke connects riders with independent drivers for local transportation. You agree to provide accurate account information, use the app lawfully, and avoid fraudulent, abusive, unsafe, or disruptive activity.' },
-  { title: 'Bookings and Payments', body: 'Ride fares, platform fees, and payment details are shown before or during booking where available. You are responsible for charges connected to rides you request, including cancellation or payment obligations shown in the app.' },
-  { title: 'Safety and Conduct', body: 'Riders and drivers must treat each other respectfully, follow applicable road and transport laws, and avoid carrying prohibited, dangerous, or illegal items. Charter Keke may restrict accounts that create safety, fraud, or policy risks.' },
-  { title: 'Service Changes', body: 'Features, prices, coverage areas, and availability may change as we improve the service. We may update these terms, and continued use of the app means you accept the latest version shown in the app.' },
-];
-
-const PRIVACY_POLICY = [
-  { title: 'Information We Collect', body: 'We collect account details such as name, phone number, profile information, login activity, ride requests, payment references, support messages, device identifiers, and app usage data needed to operate Charter Keke.' },
-  { title: 'Location Data', body: 'With your permission, we use location data to set pickup or destination points, show nearby drivers, calculate routes and fares, support ride tracking, improve safety, and investigate support or security issues.' },
-  { title: 'How We Use Data', body: 'We use your information to authenticate you, match rides, send notifications, process payments, provide support, prevent fraud, improve app performance, comply with legal obligations, and measure service quality.' },
-  { title: 'Sharing and Retention', body: 'We share necessary ride details between riders and drivers and with service providers such as payment, notification, maps, hosting, and support tools. We retain information only as needed for service, legal, security, and accounting purposes.' },
-  { title: 'Your Choices', body: 'You can update your profile, control device permissions, manage notifications, request support, and ask us to review or delete eligible account information subject to legal and operational requirements.' },
-];
-
-const USER_AGREEMENT = [
-  { title: 'Consent to Digital Services', body: 'By logging in, you consent to receive ride, safety, support, account, payment, and operational messages through the app, push notifications, SMS, phone, or email where applicable.' },
-  { title: 'Accuracy and Responsibility', body: 'You agree that pickup and destination details, phone number, payment method, and account information you provide are accurate. You are responsible for activity under your account unless you promptly report unauthorized access.' },
-  { title: 'Location and Matching Consent', body: 'You allow Charter Keke to use selected and permitted location information to match rides, display routes, calculate estimates, provide driver/rider context, and improve transport coverage.' },
-  { title: 'Disputes and Support', body: 'If a ride, payment, safety, or account issue occurs, you agree to contact support with accurate details so the team can investigate and resolve the matter fairly.' },
-];
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

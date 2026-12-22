@@ -18,6 +18,7 @@ import Animated, {
   Easing,
   useSharedValue,
   withTiming,
+  withRepeat,
   useAnimatedStyle,
 } from 'react-native-reanimated';
 import {
@@ -29,6 +30,15 @@ import {
   getProgramName,
   peekCashbackOverview,
 } from '@/services/cashbackService';
+import { SPACING, RADIUS, TYPE } from '@/constants/design';
+
+const AnimatedDiamondBackground = () => {
+  return (
+    <View style={styles.diamondContainer}>
+      <View style={styles.diamond} />
+    </View>
+  );
+};
 
 const TreasureChestModal = ({
   visible,
@@ -44,11 +54,16 @@ const TreasureChestModal = ({
   justClaimed: boolean;
 }) => {
   const scaleValue = useSharedValue(alreadyRevealed ? 1 : 0);
+  const rotateValue = useSharedValue(0);
   const [isOpen, setIsOpen] = useState(alreadyRevealed);
 
   // Animated style — never read .value in JSX
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scaleValue.value }],
+  }));
+
+  const rotateStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotateValue.value}deg` }],
   }));
 
   useEffect(() => {
@@ -71,6 +86,16 @@ const TreasureChestModal = ({
       }
     }
   }, [visible, alreadyRevealed, discountPercentage]);
+
+  // Animate diamond rotation
+  useEffect(() => {
+    if (visible) {
+      rotateValue.value = withTiming(360, {
+        duration: 2000,
+        easing: Easing.linear,
+      });
+    }
+  }, [visible]);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -256,28 +281,19 @@ export default function RiderCashback() {
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          paddingHorizontal: 16,
+          paddingHorizontal: 18,
           paddingVertical: 12,
           borderBottomWidth: 1,
           borderBottomColor: theme.colors.border,
         }}
       >
-        <TouchableOpacity
-          onPress={() => router.back()}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <MaterialCommunityIcons name="arrow-left" size={24} color={theme.colors.textPrimary} />
-        </TouchableOpacity>
         <Text
-          style={{
+          style={[TYPE.cardTitle, {
             color: theme.colors.textPrimary,
-            fontSize: 18,
-            fontWeight: '700',
-            marginLeft: 12,
             flex: 1,
-          }}
+          }]}
         >
-          Cashback Rewards
+          Cashback rewards
         </Text>
         <TouchableOpacity
           onPress={onRefresh}
@@ -298,7 +314,7 @@ export default function RiderCashback() {
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 16 }}
+          contentContainerStyle={{ padding: 18 }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FF8A00" />
           }
@@ -316,7 +332,7 @@ export default function RiderCashback() {
                 {formatMoney(cashbackData?.stats?.available_cashback_balance ?? 0)}
               </Text>
               <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-                Available Balance
+                Available balance
               </Text>
             </View>
             <View
@@ -330,7 +346,7 @@ export default function RiderCashback() {
                 {formatMoney(cashbackData?.stats?.total_cashback_earned ?? 0)}
               </Text>
               <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-                Total Earned
+                Total earned
               </Text>
             </View>
             <View
@@ -344,7 +360,7 @@ export default function RiderCashback() {
                 {cashbackData?.stats?.total_rides_completed ?? 0}
               </Text>
               <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>
-                Rides Completed
+                Rides completed
               </Text>
             </View>
           </View>
@@ -372,80 +388,80 @@ export default function RiderCashback() {
           )}
 
           {/* Treasure Chest */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
-            ]}
-          >
-            <View style={styles.cardHeader}>
-              <MaterialCommunityIcons name="treasure-chest" size={24} color="#FF8A00" />
-              <View style={styles.cardHeaderContent}>
-                <Text style={[styles.cardTitle, { color: theme.colors.textPrimary }]}>
-                  Your Treasure
-                </Text>
-                <Text style={[styles.cardSubtitle, { color: theme.colors.textSecondary }]}>
-                  {chestSubtitle}
-                </Text>
-              </View>
-            </View>
+          <View style={styles.treasureCard}>
+            {/* Animated Diamond Background */}
+            <AnimatedDiamondBackground />
 
-            <Text style={[styles.cardDescription, { color: theme.colors.textSecondary }]}>
-              {chestDescription}
-            </Text>
-
-            {/* Open the chest only when the bonus is earned and never claimed */}
-            {bonusEarned && !firstRideClaimed && (
-              <TouchableOpacity
-                style={styles.chestButton}
-                onPress={handleOpenChest}
-                disabled={claiming}
-              >
-                {claiming ? (
-                  <ActivityIndicator size="small" color="#1f2937" />
-                ) : (
-                  <MaterialCommunityIcons name="treasure-chest" size={32} color="#FF8A00" />
-                )}
-                <Text style={styles.chestButtonText}>
-                  {claiming ? 'Opening…' : 'Open Chest'}
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            {/* Already claimed — show the reward and its status */}
-            {firstRideClaimed && firstRideReward && (
-              <View>
-                <View
-                  style={[
-                    styles.chestOpenedBadge,
-                    { backgroundColor: firstRideAvailable ? '#10B981' : '#6B7280' },
-                  ]}
-                >
-                  <MaterialCommunityIcons
-                    name={firstRideAvailable ? 'check-circle' : firstRideUsed ? 'check' : 'clock-alert-outline'}
-                    size={20}
-                    color="#10B981"
-                  />
-                  <Text style={styles.chestOpenedText}>
-                    {firstRideAvailable
-                      ? `Reward Revealed: ${firstRideReward.discount_percentage}% off`
-                      : firstRideUsed
-                        ? `Reward used on ${formatDate(firstRideReward.used_at)}`
-                        : 'Reward expired'}
+            <View style={styles.treasureContent}>
+              <View style={styles.cardHeader}>
+                <MaterialCommunityIcons name="treasure-chest" size={24} color="#FFF" />
+                <View style={styles.cardHeaderContent}>
+                  <Text style={[styles.cardTitle, { color: '#FFF' }]}>
+                    Your treasure
+                  </Text>
+                  <Text style={[styles.cardSubtitle, { color: 'rgba(255,255,255,0.8)' }]}>
+                    {chestSubtitle}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  style={[styles.chestButton, { backgroundColor: '#FF8A0020', marginTop: 8 }]}
-                  onPress={() => {
-                    setJustClaimed(false);
-                    setTreasureModalVisible(true);
-                  }}
-                >
-                  <MaterialCommunityIcons name="eye" size={20} color="#FF8A00" />
-                  <Text style={[styles.chestButtonText, { color: '#FF8A00' }]}>View Reward</Text>
-                </TouchableOpacity>
               </View>
-            )}
+
+              <Text style={[styles.cardDescription, { color: 'rgba(255,255,255,0.9)' }]}>
+                {chestDescription}
+              </Text>
+
+              {/* Open the chest only when the bonus is earned and never claimed */}
+              {bonusEarned && !firstRideClaimed && (
+                <TouchableOpacity
+                  style={styles.chestButton}
+                  onPress={handleOpenChest}
+                  disabled={claiming}
+                >
+                  {claiming ? (
+                    <ActivityIndicator size="small" color="#1f2937" />
+                  ) : (
+                    <MaterialCommunityIcons name="treasure-chest" size={32} color="#FF8A00" />
+                  )}
+                  <Text style={styles.chestButtonText}>
+                    {claiming ? 'Opening…' : 'Open Chest'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Already claimed — show the reward and its status */}
+              {firstRideClaimed && firstRideReward && (
+                <View>
+                  <View
+                    style={[
+                      styles.chestOpenedBadge,
+                      { backgroundColor: firstRideAvailable ? '#10B981' : '#6B7280' },
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name={firstRideAvailable ? 'check-circle' : firstRideUsed ? 'check' : 'clock-alert-outline'}
+                      size={20}
+                      color="#10B981"
+                    />
+                    <Text style={styles.chestOpenedText}>
+                      {firstRideAvailable
+                        ? `Reward Revealed: ${firstRideReward.discount_percentage}% off`
+                        : firstRideUsed
+                          ? `Reward used on ${formatDate(firstRideReward.used_at)}`
+                          : 'Reward expired'}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.chestButton, { backgroundColor: 'rgba(255,138,0,0.2)', marginTop: 8 }]}
+                    onPress={() => {
+                      setJustClaimed(false);
+                      setTreasureModalVisible(true);
+                    }}
+                  >
+                    <MaterialCommunityIcons name="eye" size={20} color="#FF8A00" />
+                    <Text style={[styles.chestButtonText, { color: '#FF8A00' }]}>View Reward</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
           </View>
 
           {/* Available Rewards */}
@@ -456,7 +472,7 @@ export default function RiderCashback() {
             ]}
           >
             <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
-              Available Rewards
+              Available rewards
             </Text>
             {!cashbackData || cashbackData.availableRewards.length === 0 ? (
               <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
@@ -497,7 +513,7 @@ export default function RiderCashback() {
             ]}
           >
             <Text style={[styles.sectionTitle, { color: theme.colors.textPrimary }]}>
-              Reward History
+              Reward history
             </Text>
             {history.length === 0 ? (
               <Text style={[styles.emptyText, { color: theme.colors.textSecondary }]}>
@@ -577,20 +593,20 @@ const styles = StyleSheet.create({
   statsContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 11,
   },
   statCard: {
     flex: 1,
     marginHorizontal: 4,
-    padding: 12,
-    borderRadius: 12,
+    padding: 13,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
     alignItems: 'center',
   },
   statValue: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
-    marginTop: 8,
+    marginTop: 6,
   },
   statLabel: {
     fontSize: 11,
@@ -598,30 +614,31 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   card: {
-    padding: 16,
-    borderRadius: 12,
+    padding: 13,
+    borderRadius: RADIUS.card,
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 11,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   cardHeaderContent: {
     flex: 1,
-    marginLeft: 12,
+    marginLeft: 10,
   },
   cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: '600',
   },
   cardSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     marginTop: 2,
   },
   cardDescription: {
     fontSize: 13,
+    fontWeight: '500',
     lineHeight: 18,
   },
   chestButton: {
@@ -629,59 +646,59 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 16,
-    borderRadius: 12,
-    marginTop: 12,
+    padding: 14,
+    borderRadius: RADIUS.button,
+    marginTop: 10,
   },
   chestButtonText: {
     color: '#1f2937',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '700',
-    marginLeft: 12,
+    marginLeft: 10,
   },
   chestOpenedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#10B981',
-    padding: 12,
+    padding: 10,
     borderRadius: 8,
-    marginTop: 12,
+    marginTop: 10,
   },
   chestOpenedText: {
     color: '#fff',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     marginLeft: 8,
   },
   sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 12,
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 9,
   },
   emptyText: {
     fontSize: 13,
     textAlign: 'center',
-    padding: 16,
+    padding: 14,
   },
   rewardItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
+    padding: 13,
     borderWidth: 1,
-    borderRadius: 8,
-    marginBottom: 8,
+    borderRadius: RADIUS.card,
+    marginBottom: 9,
   },
   rewardIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: RADIUS.iconTile,
     backgroundColor: '#FFF5E5',
     justifyContent: 'center',
     alignItems: 'center',
   },
   rewardContent: {
     flex: 1,
-    marginLeft: 12,
+    marginLeft: 10,
   },
   historyTitleRow: {
     flexDirection: 'row',
@@ -718,7 +735,7 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     width: '85%',
-    borderRadius: 24,
+    borderRadius: 28,
     padding: 24,
     alignItems: 'center',
     backgroundColor: '#fff',
@@ -780,5 +797,39 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: '700',
+  },
+  treasureCard: {
+    position: 'relative',
+    padding: 16,
+    borderRadius: RADIUS.card,
+    marginBottom: 11,
+    overflow: 'hidden',
+    backgroundColor: '#FF9100',
+  },
+  diamondContainer: {
+    position: 'absolute',
+    top: -20,
+    right: -20,
+    width: 80,
+    height: 80,
+  },
+  diamond: {
+    width: 0,
+    height: 0,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    borderLeftWidth: 40,
+    borderRightWidth: 40,
+    borderTopWidth: 40,
+    borderBottomWidth: 40,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: 'rgba(255,255,255,0.25)',
+    borderBottomColor: 'rgba(255,255,255,0.15)',
+  },
+  treasureContent: {
+    position: 'relative',
+    zIndex: 1,
   },
 });

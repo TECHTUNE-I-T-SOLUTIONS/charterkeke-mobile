@@ -211,18 +211,24 @@ export const normalizeNotificationPayload = (notificationOrData: any = {}) => {
   };
 };
 
+const isAllowedNotificationPath = (path: string) =>
+  path.startsWith('/rider/') || path.startsWith('/driver/') || /^\/legal\/[a-z0-9-]+/i.test(path);
+
 const cleanRoute = (route?: any) => {
   if (typeof route !== 'string' || !route.trim()) return null;
   const trimmed = route.trim();
+  if (/^charterkeke:\/\//i.test(trimmed)) {
+    return cleanRoute(trimmed.replace(/^charterkeke:\/\//i, '/'));
+  }
   if (/^https?:\/\//i.test(trimmed)) {
     const match = trimmed.match(/^https?:\/\/[^/]+(\/[^#]*)?/i);
     const path = match?.[1] || null;
     if (!path) return null;
-    return path.startsWith('/rider/') || path.startsWith('/driver/') ? path : null;
+    return isAllowedNotificationPath(path) ? path : null;
   }
   const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
   if (path.startsWith('/admin/') || path.startsWith('/auth/') || path.startsWith('/api/')) return null;
-  return path.startsWith('/rider/') || path.startsWith('/driver/') ? path : null;
+  return isAllowedNotificationPath(path) ? path : null;
 };
 
 const recordCampaignOpen = async (data: any) => {
@@ -1010,7 +1016,13 @@ export const flushPendingPushSubscription = async (userId: string) => {
     await AsyncStorage.removeItem(PENDING_PUSH_KEY);
     console.log('✅ [NOTIFICATIONS] Pending push subscription flushed to backend');
     return true;
-  } catch (error) {
+  } catch (error: any) {
+    const status = error?.response?.status ?? error?.status;
+    if (status === 401 || status === 403) {
+      await AsyncStorage.removeItem(PENDING_PUSH_KEY);
+      console.warn('⚠️ [NOTIFICATIONS] Cleared stale pending push subscription after auth failure');
+      return false;
+    }
     console.error('❌ [NOTIFICATIONS] Failed to flush pending push subscription:', error);
     return false;
   }

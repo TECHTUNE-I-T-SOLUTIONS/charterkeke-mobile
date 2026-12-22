@@ -19,6 +19,7 @@ import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
 import { COLORS } from '@/utils/colors';
 import { formatDistance } from '@/utils/formatting';
 import { useWindowDimensions } from 'react-native';
+import { apiService } from '@/services/api';
 const PLATFORM_FEE_PERCENTAGE = 0.15;
 
 export default function AvailableRidesScreen() {
@@ -139,6 +140,19 @@ export default function AvailableRidesScreen() {
       // The card will be filtered out by the backend on next refresh
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to accept ride. It may have already been accepted by another driver.');
+    } finally {
+      setSelectedRideId(null);
+    }
+  };
+
+  const handleDeclineRide = async (rideId: string) => {
+    try {
+      setSelectedRideId(rideId);
+      await apiService.rejectRide(rideId, 'declined_by_driver').catch(() => {});
+      Alert.alert('Ride Declined', 'The ride has been removed from your list.');
+      await handleRefresh();
+    } catch {
+      // Best-effort
     } finally {
       setSelectedRideId(null);
     }
@@ -338,7 +352,7 @@ export default function AvailableRidesScreen() {
           borderBottomColor: colors.border,
         }}
       >
-        <Text style={{ fontSize: 28, fontWeight: 'bold', color: colors.text }}>
+        <Text style={{ fontSize: 24, fontWeight: '700', color: colors.text }}>
           Available Rides
         </Text>
         <Text style={{ fontSize: 13, color: colors.textSecondary, marginTop: 4 }}>

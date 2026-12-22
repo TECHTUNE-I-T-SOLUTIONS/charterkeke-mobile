@@ -37,11 +37,13 @@ import { setNotificationCallbacks } from '@/services/notificationService';
 import { setNavigationRef } from '@/services/navigationService';
 import { HomeSkeleton } from '@/components/HomeSkeleton';
 import SupportFloatingWidget from '@/components/SupportFloatingWidget';
+import SeasonalOverlay from '@/components/SeasonalOverlay';
 import { TourStep, TourTarget, useGuidedTour } from '@/components/GuidedTour';
 import { getTourStorageKey } from '@/utils/appTour';
 import { formatCurrency } from '@/utils/formatting';
 import { BRAND, COLORS } from '@/utils/colors';
 import { useAutoUpdateCheck } from '@/hooks/useAutoUpdateCheck';
+import { useSeasonalIcon } from '@/hooks/useSeasonalIcon';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   fetchOpenHandovers,
@@ -173,6 +175,8 @@ export default function DriverHomeScreen() {
 
   // Auto-check for updates on app startup
   useAutoUpdateCheck(true);
+  // Enable seasonal app icon switching (Android only)
+  useSeasonalIcon();
 
   const [refreshing, setRefreshing] = useState(false);
   const [isOnline, setIsOnline] = useState(false);
@@ -1336,6 +1340,8 @@ export default function DriverHomeScreen() {
           </View>
         </View>
       </Modal>
+
+      <SeasonalOverlay />
     </View>
   );
 }
@@ -1356,12 +1362,12 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollView: { flex: 1 },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  fixedHeader: { paddingHorizontal: 20, paddingBottom: 14, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, elevation: 4, shadowColor: '#000', shadowOpacity: 0.1, shadowOffset: { width: 0, height: 2 }, zIndex: 10 },
-  headerGradient: { paddingHorizontal: 20, paddingBottom: 14, borderBottomLeftRadius: 24, borderBottomRightRadius: 24 },
+  fixedHeader: { paddingHorizontal: 18, paddingBottom: 12, borderBottomLeftRadius: 20, borderBottomRightRadius: 20, elevation: 4, shadowColor: '#000', shadowOpacity: 0.1, shadowOffset: { width: 0, height: 2 }, zIndex: 10 },
+  headerGradient: { paddingHorizontal: 18, paddingBottom: 12, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   greeting: { fontSize: 13, fontWeight: '500' },
-  name: { fontSize: 22, fontWeight: '800' },
-  headerButtons: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  name: { fontSize: 19, fontWeight: '700' },
+  headerButtons: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   iconBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', position: 'relative' },
   badge: { position: 'absolute', top: -6, right: -4, width: 24, height: 24, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
   badgeText: { fontSize: 10, fontWeight: '700', color: '#fff' },

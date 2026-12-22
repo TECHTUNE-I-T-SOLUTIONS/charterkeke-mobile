@@ -23,6 +23,11 @@ import { supabaseService } from '@/services/supabase';
 import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
 import { useRideHistory } from '@/hooks/useLocationCache';
 import CancelRideModal from '@/components/CancelRideModal';
+import Card from '@/components/ui/Card';
+import Chip from '@/components/ui/Chip';
+import Badge from '@/components/ui/Badge';
+import EmptyState from '@/components/ui/EmptyState';
+import { SPACING, TYPE, RADIUS } from '@/constants/design';
 const scale = (size: number) => (Dimensions.get('window').width / 375) * size;
 
 // Cancellation policy constants
@@ -165,25 +170,20 @@ export default function RidesHistoryScreen() {
       <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
       <SafeAreaView style={{ flex: 1 }}>
         <View style={styles.header}>
-          <Text style={[styles.headerTitle, { color: theme.colors.textPrimary }]}>Your Rides</Text>
-          <Text style={[styles.headerSubtitle, { color: theme.colors.textSecondary }]}>{filteredRides.length} total</Text>
+          <Text style={[TYPE.title, { color: theme.colors.textPrimary }]}>Your rides</Text>
+          <Text style={[TYPE.body, { color: theme.colors.textSecondary }]}>{filteredRides.length} total</Text>
         </View>
 
         <View style={styles.tabsContainer}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsContent}>
             {RIDER_RIDE_FILTERS.map(status => (
-              <TouchableOpacity
+              <Chip
                 key={status}
+                label={status.charAt(0).toUpperCase() + status.slice(1).replace('_', ' ')}
+                selected={filterStatus === status}
                 onPress={() => setFilterStatus(status)}
-                style={[
-                  styles.tab,
-                  filterStatus === status ? { backgroundColor: BRAND.primary, borderColor: BRAND.primary } : { borderColor: theme.colors.border, backgroundColor: theme.colors.card }
-                ]}
-              >
-                <Text style={[styles.tabText, { color: filterStatus === status ? '#000' : theme.colors.textSecondary }]}>
-                  {status.charAt(0).toUpperCase() + status.slice(1)}
-                </Text>
-              </TouchableOpacity>
+                isDark={!isLight}
+              />
             ))}
           </ScrollView>
         </View>
@@ -205,62 +205,81 @@ export default function RidesHistoryScreen() {
               >
                 <View style={styles.cardHeader}>
                   <View style={[styles.statusBadge, { backgroundColor: getStatusColor(ride.status) + '20' }]}>
-                    <Text style={[styles.statusText, { color: getStatusColor(ride.status) }]}>{ride.status.toUpperCase()}</Text>
+                    <Text style={[styles.statusText, { color: getStatusColor(ride.status) }]}>{(ride.status.charAt(0).toUpperCase() + ride.status.slice(1)).replace('_', ' ')}</Text>
                   </View>
-                  <Text style={[styles.fareText, { color: theme.colors.textPrimary }]}>₦{ride.fare_amount ? ride.fare_amount.toLocaleString() : '0'}</Text>
+                  <Text style={[TYPE.cardTitle, { color: theme.colors.textPrimary }]}>₦{ride.fare_amount ? ride.fare_amount.toLocaleString() : '0'}</Text>
                 </View>
 
                 <View style={styles.routeContainer}>
                   <View style={styles.timeline}>
                     <View style={[styles.dot, { backgroundColor: BRAND.primary }]} />
-                    <View style={[styles.line, { backgroundColor: theme.colors.border }]} />
+                    <View style={[styles.line, { borderStyle: 'dashed', borderLeftWidth: 1, borderColor: theme.colors.border }]} />
                     <View style={[styles.square, { borderColor: theme.colors.textPrimary }]} />
                   </View>
                   <View style={styles.addresses}>
+                    <Text style={[TYPE.body, { color: theme.colors.textTertiary }]}>Pickup</Text>
                     <Text numberOfLines={1} style={[styles.addressText, { color: theme.colors.textPrimary }]}>{ride.pickup_zone}</Text>
-                    <View style={{ height: 12 }} />
+                    <View style={{ height: 8 }} />
+                    <Text style={[TYPE.body, { color: theme.colors.textTertiary }]}>Destination</Text>
                     <Text numberOfLines={1} style={[styles.addressText, { color: theme.colors.textPrimary }]}>{ride.destination_zone}</Text>
                   </View>
                 </View>
 
                 <View style={[styles.cardFooter, { borderTopColor: theme.colors.border }]}>
-                  <Text style={[styles.dateText, { color: theme.colors.textSecondary }]}>
-                    {new Date(ride.created_at).toLocaleDateString()} • {new Date(ride.created_at).toLocaleTimeString([], { hour: '2-digit', minute:'2-digit' })}
-                  </Text>
-                  {(ride.status === 'pending' || ride.status === 'dispatched') && (
-                    <TouchableOpacity onPress={() => handleCancelRide(ride)} disabled={cancellingRideId === ride.id}>
-                      <Text style={{ color: '#EF4444', fontWeight: '600', fontSize: 12 }}>
-                        {cancellingRideId === ride.id ? 'Cancelling...' : 'Cancel'}
+                  <View style={styles.footerMeta}>
+                    <View style={styles.footerMetaItem}>
+                      <MaterialCommunityIcons name="map-marker-distance" size={14} color={theme.colors.textSecondary} />
+                      <Text style={[styles.footerMetaText, { color: theme.colors.textSecondary, marginLeft: 4 }]}>
+                        {ride.distance_km ? `${ride.distance_km.toFixed(1)} km` : '-'}
+                      </Text>
+                    </View>
+                    <View style={styles.footerMetaItem}>
+                      <MaterialCommunityIcons name="clock-outline" size={14} color={theme.colors.textSecondary} />
+                      <Text style={[styles.footerMetaText, { color: theme.colors.textSecondary, marginLeft: 4 }]}>
+                        {ride.duration_minutes ? `${ride.duration_minutes} min` : '-'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.footerDate}>
+                    <MaterialCommunityIcons name="calendar-clock" size={14} color={theme.colors.textSecondary} />
+                    <Text style={[styles.footerDateText, { color: theme.colors.textSecondary, marginLeft: 4 }]}>
+                      {new Date(ride.created_at).toLocaleDateString()} • {new Date(ride.created_at).toLocaleTimeString([], { hour: '2-digit', minute:'2-digit' })}
+                    </Text>
+                  </View>
+                </View>
+                {(ride.status === 'pending' || ride.status === 'dispatched') && (
+                  <TouchableOpacity onPress={() => handleCancelRide(ride)} disabled={cancellingRideId === ride.id}>
+                    <Text style={{ color: '#EF4444', fontWeight: '600', fontSize: 12 }}>
+                      {cancellingRideId === ride.id ? 'Cancelling...' : 'Cancel'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {ride.status === 'completed' && (
+                  <View style={[
+                    styles.completedAction,
+                    { marginBottom: ride === filteredRides[filteredRides.length - 1] ? 0 : scale(11) }
+                  ]}>
+                    <TouchableOpacity
+                      onPress={() => router.push({
+                        pathname: '/rider/rating',
+                        params: {
+                          rideId: ride.id,
+                          driverId: ride.driver_id
+                        }
+                      } as any)}
+                      style={{
+                        backgroundColor: BRAND.primary,
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        borderRadius: 6,
+                      }}
+                    >
+                      <Text style={{ color: '#000', fontWeight: '600', fontSize: 12 }}>
+                        Rate driver
                       </Text>
                     </TouchableOpacity>
-                  )}
-                  {ride.status === 'completed' && (
-                    <View style={[
-                      styles.completedAction,
-                      { marginBottom: ride === filteredRides[filteredRides.length - 1] ? 0 : scale(12) }
-                    ]}>
-                      <TouchableOpacity
-                        onPress={() => router.push({
-                          pathname: '/rider/rating',
-                          params: {
-                            rideId: ride.id,
-                            driverId: ride.driver_id
-                          }
-                        } as any)}
-                        style={{
-                          backgroundColor: BRAND.primary,
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
-                          borderRadius: 6,
-                        }}
-                      >
-                        <Text style={{ color: '#000', fontWeight: '600', fontSize: 12 }}>
-                          Rate Driver
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
-                </View>
+                  </View>
+                )}
               </TouchableOpacity>
             ))
           )}
@@ -285,30 +304,36 @@ export default function RidesHistoryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { paddingHorizontal: 20, paddingVertical: 16 },
+  header: { paddingHorizontal: 18, paddingVertical: 12 },
   headerTitle: { fontSize: 24, fontWeight: '800' },
   headerSubtitle: { fontSize: 14 },
-  tabsContainer: { paddingBottom: 12 },
-  tabsContent: { paddingHorizontal: 20, gap: 8 },
+  tabsContainer: { paddingBottom: 11 },
+  tabsContent: { paddingHorizontal: 18, gap: 8 },
   tab: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 100, borderWidth: 1 },
   tabText: { fontSize: 12, fontWeight: '600' },
   swipeArea: { flex: 1 },
-  listContent: { paddingHorizontal: 20, paddingBottom: 68, gap: 16 },
+  listContent: { paddingHorizontal: 18, paddingBottom: 68, gap: 11 },
   emptyState: { padding: 40, alignItems: 'center' },
   emptyText: { marginTop: 16 },
-  rideCard: { borderRadius: 16, borderWidth: 1, padding: 16 },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  rideCard: { borderRadius: RADIUS.card, borderWidth: 0.5, padding: 13 },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   statusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 },
   statusText: { fontSize: 10, fontWeight: '700' },
   fareText: { fontSize: 16, fontWeight: '700' },
-  routeContainer: { flexDirection: 'row', marginBottom: 16 },
+  routeContainer: { flexDirection: 'row', marginBottom: 12 },
   timeline: { alignItems: 'center', marginRight: 12, paddingTop: 4 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  line: { width: 1, flex: 1, marginVertical: 4 },
+  line: { width: 1, flex: 1, marginVertical: 4, borderLeftWidth: 1, borderStyle: 'dashed' },
   square: { width: 8, height: 8, borderWidth: 1 },
   addresses: { flex: 1 },
-  addressText: { fontSize: 14, fontWeight: '500' },
+  addressText: { fontSize: 12, fontWeight: '500' },
+  divider: { height: 1, marginVertical: 12 },
   cardFooter: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, borderTopWidth: 1 },
-  dateText: { fontSize: 12 },
+  footerMeta: { flexDirection: 'row', gap: 12 },
+  footerMetaItem: { flexDirection: 'row', alignItems: 'center' },
+  footerMetaText: { fontSize: 11 },
+  footerDate: { flexDirection: 'row', alignItems: 'center' },
+  footerDateText: { fontSize: 11 },
+  dateContainer: { flexDirection: 'row', alignItems: 'center' },
   completedAction: { backgroundColor: BRAND.primary, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, marginBottom: scale(8) },
 });

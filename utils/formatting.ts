@@ -3,6 +3,25 @@
  */
 
 /**
+ * Parse UTC date string from PostgreSQL/Supabase into epoch milliseconds.
+ * Ensures consistent timestamp handling across all clients and timezones.
+ */
+export function parseUtcDate(dateStr?: string | null): number | null {
+  if (!dateStr) return null;
+  const str = String(dateStr).trim();
+  if (!str) return null;
+  if (/^\d+$/.test(str)) {
+    const num = Number(str);
+    return Number.isFinite(num) ? num : null;
+  }
+  const normalized = str.includes('Z') || str.includes('+') || (str.includes('-') && str.indexOf('-') > 7)
+    ? str
+    : str.replace(' ', 'T') + 'Z';
+  const time = new Date(normalized).getTime();
+  return Number.isFinite(time) ? time : null;
+}
+
+/**
  * Format distance in meters to a readable string (km or m)
  */
 export function formatDistance(meters: number): string {

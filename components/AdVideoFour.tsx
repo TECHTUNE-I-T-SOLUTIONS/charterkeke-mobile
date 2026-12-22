@@ -49,7 +49,7 @@ export function AdVideoFour({ onBookNowPress, onSkip }: AdVideoFourProps = {}) {
     ]).start();
 
     // Continuous bounce animation
-    Animated.loop(
+    const bounce = Animated.loop(
       Animated.sequence([
         Animated.timing(bounceAnim, {
           toValue: -15,
@@ -62,16 +62,22 @@ export function AdVideoFour({ onBookNowPress, onSkip }: AdVideoFourProps = {}) {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    bounce.start();
 
     // Rotating icons
-    Animated.loop(
+    const rotate = Animated.loop(
       Animated.timing(rotateAnim, {
         toValue: 1,
         duration: 8000,
         useNativeDriver: true,
       })
-    ).start();
+    );
+    rotate.start();
+    return () => {
+      bounce.stop();
+      rotate.stop();
+    };
   }, [fadeAnim, slideAnim, scaleAnim, bounceAnim, rotateAnim]);
 
   const handleDismiss = async () => {

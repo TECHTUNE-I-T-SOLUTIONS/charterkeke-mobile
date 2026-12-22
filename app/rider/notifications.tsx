@@ -10,7 +10,6 @@ import {
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
@@ -19,6 +18,7 @@ import { apiService } from '@/services/api';
 import { normalizeNotificationPayload, resolveNotificationRoute } from '@/services/notificationService';
 import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
 import { useNotifications } from '@/hooks/useLocationCache';
+import { SPACING, RADIUS, TYPE } from '@/constants/design';
 
 interface Notification {
   id: string;
@@ -98,21 +98,10 @@ export default function NotificationsScreen() {
         return 'alert-circle';
       case 'info':
         return 'information';
+      case 'cancelled':
+        return 'close-circle';
       default:
         return 'bell';
-    }
-  };
-
-  const getNotificationColor = (type?: string) => {
-    switch (type?.toLowerCase()) {
-      case 'warning':
-        return '#F59E0B';
-      case 'error':
-        return '#EF4444';
-      case 'success':
-        return '#10B981';
-      default:
-        return colors.primary;
     }
   };
 
@@ -136,6 +125,36 @@ export default function NotificationsScreen() {
         day: 'numeric',
         year: 'numeric',
       });
+    }
+  };
+
+  const groupNotificationsByDate = (notifications: Notification[]) => {
+    const groups: { [key: string]: Notification[] } = {};
+    notifications.forEach(notification => {
+      const date = new Date(notification.created_at);
+      const key = date.toLocaleDateString('en-US', { 
+        month: 'short', 
+        day: 'numeric',
+        year: date.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined 
+      });
+      if (!groups[key]) {
+        groups[key] = [];
+      }
+      groups[key].push(notification);
+    });
+    return groups;
+  };
+
+  const handleMarkAllAsRead = async () => {
+    try {
+      const unreadIds = notifications.filter(n => !(n.is_read || n.read)).map(n => n.id);
+      if (unreadIds.length === 0) return;
+      
+      await apiService.patch('/user/notifications/mark-all-read');
+      await refetch();
+    } catch (error) {
+      console.error('Failed to mark all as read:', error);
+      Alert.alert('Error', 'Failed to mark all notifications as read');
     }
   };
 
@@ -217,88 +236,42 @@ export default function NotificationsScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+      {/* Fixed Header */}
+      <View style={{ paddingHorizontal: 18, paddingVertical: 12, backgroundColor: colors.background }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[TYPE.title, { color: colors.text }]}>
+            Notifications
+          </Text>
+          {unreadCount > 0 && (
+            <TouchableOpacity
+              onPress={handleMarkAllAsRead}
+              style={{
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: RADIUS.button,
+                backgroundColor: colors.primary,
+              }}
+            >
+              <Text style={{ color: '#000', fontSize: 12, fontWeight: '600' }}>
+                Mark all read
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+        <Text style={[TYPE.body, { color: colors.textSecondary, marginTop: 4 }]}>
+          {notifications.length} total {unreadCount > 0 ? `• ${unreadCount} new` : ''}
+        </Text>
+      </View>
+
+      {/* Scrollable Notifications List */}
       <ScrollView
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: 100 }}
       >
-        {/* Header */}
-        <LinearGradient
-          colors={[
-            isDark ? '#000000B2' : '#E4D1B9',
-            isDark ? '#3F2401' : '#C49961D0',
-          ]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 20 }}
-        >
-          {/* <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-            <TouchableOpacity
-              onPress={() => router.back()}
-              style={{
-                width: 40,
-                height: 40,
-                justifyContent: 'center',
-                alignItems: 'center',
-                borderRadius: 8,
-                backgroundColor: 'rgba(255, 255, 255, 0.1)',
-              }}
-            >
-              <MaterialCommunityIcons
-                name="chevron-left"
-                size={24}
-                color={isDark ? '#000000' : '#FFFFFF'}
-              />
-            </TouchableOpacity>
-          </View> */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', position: 'static' }}>
-            <View>
-              <Text
-                style={{
-                  fontSize: 20,
-                  fontWeight: '700',
-                  color: isDark ? '#FFFFFF' : '#000000',
-                }}
-              >
-                Notifications
-              </Text>
-              <Text
-                style={{
-                  fontSize: 13,
-                  color: isDark ? '#FFFFFF' : '#000000',
-                  fontWeight: '500',
-                  marginTop: 4,
-                }}
-              >
-              {notifications.length} total {unreadCount > 0 ? `(${unreadCount} new)` : ''}
-              </Text>
-            </View>
-            {unreadCount > 0 && (
-              <View
-                style={{
-                  backgroundColor: '#EF4444',
-                  borderRadius: 12,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: '700',
-                    color: '#FFFFFF',
-                  }}
-                >
-                  {unreadCount}
-                </Text>
-              </View>
-            )}
-          </View>
-        </LinearGradient>
-
         {/* Notifications List */}
-        <View style={{ paddingHorizontal: 16, marginTop: 16 }}>
+        <View style={{ paddingHorizontal: 18, marginTop: 8 }}>
           {notifications.length === 0 ? (
             <View
               style={{
@@ -334,120 +307,97 @@ export default function NotificationsScreen() {
               </Text>
             </View>
           ) : (
-            <View style={{ gap: 12, marginBottom: 20 }}>
-              {notifications.map((notification) => (
-                <TouchableOpacity
-                  key={notification.id}
-                  activeOpacity={0.75}
-                  onPress={() => handleNotificationPress(notification)}
-                  style={{
-                    paddingHorizontal: 16,
-                    paddingVertical: 14,
-                    borderRadius: 12,
-                    backgroundColor: (notification.is_read || notification.read) ? colors.card : `${colors.primary}15`,
-                    borderWidth: 1,
-                    borderColor: (notification.is_read || notification.read) ? colors.border : colors.primary,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-                    {/* Icon */}
-                    <View
-                      style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 8,
-                        backgroundColor: `${getNotificationColor(notification.type)}20`,
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                        marginTop: 2,
-                      }}
-                    >
-                      <MaterialCommunityIcons
-                        name={getNotificationIcon(notification.type) as any}
-                        size={20}
-                        color={getNotificationColor(notification.type)}
-                      />
-                    </View>
-
-                    {/* Content */}
-                    <View style={{ flex: 1 }}>
-                      <View
+            <View style={{ marginBottom: 20 }}>
+              {Object.entries(groupNotificationsByDate(notifications)).map(([date, dateNotifications]) => (
+                <View key={date} style={{ marginBottom: 20 }}>
+                  <Text style={[TYPE.caption, { color: colors.textSecondary, fontWeight: '700', marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5 }]}>
+                    {date}
+                  </Text>
+                  <View style={{ gap: 8 }}>
+                    {dateNotifications.map((notification) => (
+                      <TouchableOpacity
+                        key={notification.id}
+                        activeOpacity={0.75}
+                        onPress={() => handleNotificationPress(notification)}
                         style={{
                           flexDirection: 'row',
                           alignItems: 'center',
-                          gap: 8,
-                          marginBottom: 4,
+                          paddingHorizontal: 12,
+                          paddingVertical: 10,
+                          borderRadius: RADIUS.card,
+                          backgroundColor: (notification.is_read || notification.read) ? colors.card : `${colors.primary}15`,
+                          borderWidth: 0.3,
+                          borderColor: (notification.is_read || notification.read) ? colors.border : colors.primary,
                         }}
                       >
-                        <Text
+                        {/* Icon */}
+                        <View
                           style={{
-                            fontSize: 14,
-                            fontWeight: '700',
-                            color: colors.text,
-                            flex: 1,
+                            width: 32,
+                            height: 32,
+                            borderRadius: 16,
+                            backgroundColor: colors.primary,
+                            justifyContent: 'center',
+                            alignItems: 'center',
+                            marginRight: 12,
                           }}
                         >
-                          {notification.title}
-                        </Text>
-                        {!notification.is_read && (
-                          <View
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: 4,
-                              backgroundColor: colors.primary,
-                            }}
-                          />
-                        )}
-                      </View>
-
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          color: colors.textSecondary,
-                          marginBottom: 8,
-                          lineHeight: 18,
-                        }}
-                      >
-                        {notification.message}
-                      </Text>
-
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          color: colors.textSecondary,
-                        }}
-                      >
-                        {formatDate(notification.created_at)}
-                      </Text>
-                    </View>
-
-                    {/* Actions */}
-                    {!notification.is_read && (
-                      <TouchableOpacity
-                        onPress={() => handleMarkAsRead(notification.id)}
-                        disabled={markingAsRead === notification.id}
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 6,
-                          borderRadius: 6,
-                          backgroundColor: colors.primary + '20',
-                          opacity: markingAsRead === notification.id ? 0.6 : 1,
-                        }}
-                      >
-                        {markingAsRead === notification.id ? (
-                          <ActivityIndicator size="small" color={colors.primary} />
-                        ) : (
                           <MaterialCommunityIcons
-                            name="check"
+                            name={getNotificationIcon(notification.type) as any}
                             size={16}
-                            color={colors.primary}
+                            color="#000"
                           />
-                        )}
+                        </View>
+
+                        {/* Content */}
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={{
+                              fontSize: 13,
+                              fontWeight: '600',
+                              color: colors.text,
+                              marginBottom: 2,
+                            }}
+                          >
+                            {notification.title}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 11,
+                              color: colors.textSecondary,
+                              marginBottom: 4,
+                              lineHeight: 16,
+                            }}
+                          >
+                            {notification.message}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              color: colors.textSecondary,
+                            }}
+                          >
+                            {formatDate(notification.created_at)}
+                          </Text>
+                        </View>
+
+                        {/* Actions */}
+                        <View style={{ alignItems: 'center' }}>
+                          {!notification.is_read && (
+                            <View
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: 3,
+                                backgroundColor: colors.primary,
+                              }}
+                            />
+                          )}
+                        </View>
                       </TouchableOpacity>
-                    )}
+                    ))}
                   </View>
-                </TouchableOpacity>
+                </View>
               ))}
             </View>
           )}

@@ -8,6 +8,7 @@ import {
   Platform,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { PROXIMITY_TOLERANCE_M, formatDistance } from '@/utils/proximity';
 
 const BRAND_ORANGE = '#FF9101';
 
@@ -55,7 +56,7 @@ export const ProximityAlertModal: React.FC<ProximityAlertModalProps> = ({
           {!isGpsUnavailable && (
             <View style={styles.distanceBadge}>
               <MaterialCommunityIcons name="map-marker-distance" size={14} color={BRAND_ORANGE} />
-              <Text style={styles.distanceText}>{distanceKm.toFixed(2)} km away</Text>
+              <Text style={styles.distanceText}>{formatDistance(distanceKm * 1000)} away</Text>
             </View>
           )}
 
@@ -64,8 +65,8 @@ export const ProximityAlertModal: React.FC<ProximityAlertModalProps> = ({
             {isGpsUnavailable
               ? 'Unable to detect your current GPS location. Please check your location settings and try again.'
               : (isPickup
-                  ? `You are still ${distanceKm.toFixed(1)} km from the passenger's pickup point. Please drive closer before notifying the rider.`
-                  : `You are still ${distanceKm.toFixed(1)} km from the dropoff location. Make sure you and the rider have reached the destination before completing the trip.`)}
+                  ? `You are still ${formatDistance(distanceKm * 1000)} from the passenger's pickup point. Please get within ${PROXIMITY_TOLERANCE_M} m before notifying the rider.`
+                  : `You are still ${formatDistance(distanceKm * 1000)} from the dropoff location. Please get within ${PROXIMITY_TOLERANCE_M} m, then verify again.`)}
           </Text>
 
           {/* Dismiss */}

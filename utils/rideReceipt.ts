@@ -1,6 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as IntentLauncher from 'expo-intent-launcher';
+import { Platform } from 'react-native';
 
 export type RideReceiptAudience = 'rider' | 'driver';
 export type RideReceiptFormat = 'pdf' | 'image';
@@ -211,6 +213,23 @@ async function ensureSharingAvailable() {
   }
 }
 
+async function getDownloadDirectory(): Promise<string> {
+  if (Platform.OS === 'android') {
+    // On Android, save to Downloads directory
+    const downloadsDir = FileSystem.documentDirectory?.replace('files/', 'Download/');
+    if (downloadsDir) {
+      // Ensure directory exists
+      const dirInfo = await FileSystem.getInfoAsync(downloadsDir);
+      if (!dirInfo.exists) {
+        await FileSystem.makeDirectoryAsync(downloadsDir, { intermediates: true });
+      }
+      return downloadsDir;
+    }
+  }
+  // On iOS or fallback, use document directory
+  return FileSystem.documentDirectory || '';
+}
+
 export async function exportRideReceipt(ride: AnyRide, audience: RideReceiptAudience, format: RideReceiptFormat) {
   if (!ride?.id) throw new Error('Ride details are not ready yet.');
 
@@ -219,12 +238,43 @@ export async function exportRideReceipt(ride: AnyRide, audience: RideReceiptAudi
       html: renderRideReceiptHtml(ride, audience),
       base64: false,
     });
-    const target = `${FileSystem.documentDirectory}${receiptNumber(ride)}.pdf`;
+    const downloadDir = await getDownloadDirectory();
+    const target = `${downloadDir}${receiptNumber(ride)}.pdf`;
     await FileSystem.copyAsync({ from: uri, to: target });
     return target;
   }
 
   throw new Error('Image receipts are generated from the on-screen receipt template.');
+}
+
+export async function openFileLocation(fileUri: string) {
+  if (Platform.OS === 'android') {
+    // On Android, open the Downloads folder in file manager
+    try {
+      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+        data: fileUri,
+        type: 'application/pdf',
+        flags: 1,
+      });
+    } catch (error) {
+      // Fallback: open Downloads folder
+      try {
+        await IntentLauncher.startActivityAsync('android.intent.action.OPEN_DOCUMENT_TREE', {});
+      } catch (fallbackError) {
+        console.error('Failed to open file location:', fallbackError);
+        throw new Error('Could not open file location. Please check your Downloads folder.');
+      }
+    }
+  } else if (Platform.OS === 'ios') {
+    // On iOS, use Sharing to show the file options
+    await Sharing.shareAsync(fileUri, {
+      dialogTitle: 'Open Receipt',
+      mimeType: 'application/pdf',
+      UTI: 'com.adobe.pdf',
+    });
+  } else {
+    throw new Error('Opening file location is not supported on this platform.');
+  }
 }
 
 export async function shareRideReceipt(ride: AnyRide, audience: RideReceiptAudience, format: RideReceiptFormat) {
@@ -239,7 +289,8 @@ export async function shareRideReceipt(ride: AnyRide, audience: RideReceiptAudie
 }
 
 export async function saveCapturedRideReceiptImage(sourceUri: string, ride: AnyRide) {
-  const target = `${FileSystem.documentDirectory}${receiptNumber(ride)}.png`;
+  const downloadDir = await getDownloadDirectory();
+  const target = `${downloadDir}${receiptNumber(ride)}.png`;
   await FileSystem.copyAsync({ from: sourceUri, to: target });
   return target;
 }

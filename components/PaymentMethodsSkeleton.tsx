@@ -11,7 +11,7 @@ export function PaymentMethodsSkeleton() {
   const pulseAnim = React.useRef(new Animated.Value(0.3)).current;
 
   React.useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1,
@@ -24,7 +24,9 @@ export function PaymentMethodsSkeleton() {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, []);
 
   const MethodCard = () => (

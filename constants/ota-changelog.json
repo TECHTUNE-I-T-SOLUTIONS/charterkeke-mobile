@@ -1,18 +1,15 @@
 {
-    "key":  "ota-2026-11-14-v1",
-    "title":  "Fairer Cancellations, Driver Ride Handover & iPhone Fixes!",
-    "subtitle":  "Here's what's new in this update:",
-    "highlights":  [
-                       "Clear cancellation windows - cancel free before your driver accepts, and free for 5 minutes after, with a live countdown on the ride screen",
-                       "Transparent cancellation fees - after the free window a 30% fee is recorded and added automatically to your next ride, and we tell you the exact amount before you confirm",
-                       "Reward history restored - your cashback rewards, used rewards and pending cancellation fees now all show on the cashback screen",
-                       "No more duplicate rewards - a reward can only ever be issued once, so claiming twice no longer creates a second one",
-                       "Drivers can hand over a ride - instead of cancelling on you, a driver can now pass the ride to another nearby driver, keeping your trip on track",
-                       "Faster driver handover - the first available driver to accept takes the ride, and you are notified when your driver changes",
-                       "Fixed iPhone location verification - completing a trip on iPhone now verifies your location properly instead of the button doing nothing",
-                       "Clearer location checks - if you are not close enough to the destination, the app now tells you exactly how far away you are",
-                       "More reliable arrival checks - the rider proximity check only applies when the rider's location is recent, so a stale signal can never block a driver who has genuinely arrived",
-                       "Fixed the Complete Ride button being hidden behind Android navigation buttons on some phones",
-                       "Selecting your pickup or dropoff on the map now hides the bottom navigation for a full-screen view"
-                   ]
+  "key": "ota-2026-11-16-v2",
+  "title": "Arrival Checks That Finally Match Reality!",
+  "subtitle": "Here's what's new in this update:",
+  "highlights": [
+    "A 500 m arrival tolerance, plus your phone's own GPS error is forgiven - being parked on the dropoff no longer reads as \"1.2 km away\"",
+    "No more phantom distances - a missing or stale location can no longer be measured against a made-up coordinate",
+    "Faster Verify Location on iPhone - the app stops waiting the full 8 seconds once it has a good fix, so the button answers in about a second",
+    "The rider's distance is now a warning, not a block - if their last known position looks far away you are told, but you can still complete the trip",
+    "One rule everywhere - Notify Arrival, Start Trip and Complete Trip now use the same 500 m check and no longer disagree",
+    "Distances under 1 km are shown in metres, and every alert tells you exactly how close you need to be",
+    "Cleaner completed screen - the \"Ride has been Completed\" banner is no longer cut off, with proper spacing above the Go Back button",
+    "Still here from before - fair cancellation windows with a live countdown, cashback reward history, and ride handover instead of cancelling"
+  ]
 }

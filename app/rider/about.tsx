@@ -51,7 +51,7 @@ export default function AboutScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 20 }}
+        contentContainerStyle={{ paddingBottom: 80 }}
       >
         {/* Logo Section */}
         <View style={[styles.logoSection, { backgroundColor: colors.card }]}>

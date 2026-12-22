@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
 import { BRAND } from '@/utils/colors';
+import { getSeasonalConfig, shouldUseSeasonalCarousel } from '@/utils/seasonalConfig';
 
 const { width } = Dimensions.get('window');
 const SIDE_PADDING = 20;
@@ -38,12 +39,25 @@ export default function HomePromoCarousel({ slides, style }: Props) {
   const scrollRef = useRef<ScrollView | null>(null);
   const indexRef = useRef(0);
 
+  // Check if we should use seasonal carousel
+  const useSeasonal = shouldUseSeasonalCarousel();
+  const seasonalConfig = getSeasonalConfig();
+
+  // If seasonal carousel is active, override slides with seasonal content
+  const effectiveSlides = useSeasonal && seasonalConfig.carousel.webp
+    ? [{
+        id: 'seasonal',
+        image: seasonalConfig.carousel.webp,
+        accessibilityLabel: 'Seasonal promotion',
+      }]
+    : slides;
+
   useEffect(() => {
-    if (slides.length <= 1) return;
+    if (effectiveSlides.length <= 1) return;
 
     const timer = setInterval(() => {
       if (!scrollRef.current) return;
-      indexRef.current = (indexRef.current + 1) % slides.length;
+      indexRef.current = (indexRef.current + 1) % effectiveSlides.length;
       scrollRef.current.scrollTo({
         x: indexRef.current * (SLIDE_WIDTH + SLIDE_GAP),
         animated: true,
@@ -51,9 +65,9 @@ export default function HomePromoCarousel({ slides, style }: Props) {
     }, 5500);
 
     return () => clearInterval(timer);
-  }, [slides.length]);
+  }, [effectiveSlides.length]);
 
-  if (!slides.length) return null;
+  if (!effectiveSlides.length) return null;
 
   return (
     <View style={[styles.container, style]}>
@@ -76,10 +90,10 @@ export default function HomePromoCarousel({ slides, style }: Props) {
         accessibilityRole="scrollbar"
         accessibilityLabel="Charter Keke promotional carousel"
       >
-        {slides.map((slide) => {
+        {effectiveSlides.map((slide) => {
           const image = (
             <Image
-              source={slide.image}
+              source={typeof slide.image === 'string' ? { uri: slide.image } : slide.image}
               style={styles.image}
               resizeMode="cover"
             />
@@ -111,7 +125,7 @@ export default function HomePromoCarousel({ slides, style }: Props) {
       </Animated.ScrollView>
 
       <View style={styles.dotsWrap} pointerEvents="none">
-        {slides.map((slide, index) => {
+        {effectiveSlides.map((slide, index) => {
           const offset = index * (SLIDE_WIDTH + SLIDE_GAP);
           const inputRange = [offset - SLIDE_WIDTH, offset, offset + SLIDE_WIDTH];
           const opacity = scrollX.interpolate({

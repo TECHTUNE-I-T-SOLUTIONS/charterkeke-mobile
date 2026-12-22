@@ -2,5 +2,5 @@
   "version": "2.2.6",
   "buildNumber": 236,
   "releaseDate": "2026-11-14",
-  "changelog": "Cancellation policy with free windows and a 30% fee after them, cashback reward history with duplicate-reward fix, driver ride handover instead of cancelling, iPhone location verification fix, Android Complete Ride button no longer hidden behind the navigation bar, and the bottom navigation hides while picking a location on the map"
+  "changelog": "Cancellation policy with free windows and a 30% fee after them, cashback reward history with duplicate-reward fix, driver ride handover instead of cancelling, iPhone location verification fix, Android Complete Ride button no longer hidden behind the navigation bar, and the bottom navigation hides while picking a location on the map, plus a 500 m GPS-tolerant arrival check that no longer rejects a driver who is actually at the dropoff"
 }
