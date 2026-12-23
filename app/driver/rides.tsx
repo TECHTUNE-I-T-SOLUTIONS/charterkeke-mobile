@@ -28,11 +28,10 @@ import { ListScreenSkeleton } from '@/components/ListScreenSkeleton';
 import DriverRideAcceptedModal from '@/components/DriverRideAcceptedModal';
 
 const { width } = Dimensions.get('window');
-const DRIVER_RIDE_TABS = ['all', 'available', 'active', 'history'] as const;
+const DRIVER_RIDE_TABS = ['history', 'available', 'active'] as const;
 type DriverRideTab = typeof DRIVER_RIDE_TABS[number];
 
-// One place for how each ride status is presented, so the All tab doesn't paint
-// pending/cancelled rides with the same blue as accepted ones.
+// One place for how each ride status is presented
 const STATUS_STYLES: Record<string, { bg: string; color: string; label: string }> = {
   pending: { bg: '#F59E0B20', color: '#F59E0B', label: 'Pending' },
   dispatched: { bg: '#F59E0B20', color: '#F59E0B', label: 'Request' },
@@ -73,7 +72,7 @@ export default function RidesListScreen() {
   const [rides, setRides] = useState<RideItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<DriverRideTab>('all');
+  const [activeTab, setActiveTab] = useState<DriverRideTab>('history');
   const [acceptingRideId, setAcceptingRideId] = useState<string | null>(null);
   const [decliningRideId, setDecliningRideId] = useState<string | null>(null);
   const [dismissedRideIds, setDismissedRideIds] = useState<string[]>([]);
@@ -104,7 +103,12 @@ export default function RidesListScreen() {
 
   useFocusEffect(
     React.useCallback(() => {
-      fetchStatusThenRides();
+      // Always fetch status first to ensure driverId is set before loading rides
+      const initialize = async () => {
+        const status = await fetchDriverStatus(true);
+        await loadRides(status);
+      };
+      initialize();
     }, [activeTab])
   );
 
@@ -137,7 +141,7 @@ export default function RidesListScreen() {
   };
 
   const fetchRides = async (showLoader: boolean = true, cacheKey?: string, statusArg?: 'online' | 'offline' | 'busy') => {
-    // Ensure driver status is fetched before loading rides for the "All" tab
+    // Ensure driver status is fetched before loading rides
     const resolvedStatus = statusArg ?? driverStatus;
     if (!resolvedStatus && !statusArg) {
       const status = await fetchDriverStatus(true);
@@ -176,55 +180,18 @@ export default function RidesListScreen() {
           currentLocation?.longitude ?? 0,
           10
         );
-      } else if (activeTab === 'all') {
-        // "All" is meant to be exhaustive, so it is built from three sources:
-        //  - every ride ever attached to this driver, in ANY status, no page cap
-        //    (the old code used page 1 of a 20-row history and dropped cancelled
-        //    rides entirely, which is why older trips went missing);
-        //  - the unaccepted rides currently broadcast to drivers;
-        //  - a server fallback for drivers whose Supabase driver row is missing.
-        const activeFallback = driverId
-          ? Promise.resolve([] as any[])
-          : apiService
-              .getActiveRides()
-              .then((res: any) => res?.rides ?? [])
-              .catch(() => [] as any[]);
-
-        const [mine, avail, fallback] = await Promise.all([
-          driverId
-            ? supabaseService.getDriverAllRides(driverId, 200).catch(() => [] as any[])
-            : Promise.resolve([] as any[]),
-          supabaseService
-            // A wider window than the Available tab: "All" should surface every open request.
-            .getAvailableRides(currentLocation?.latitude ?? 0, currentLocation?.longitude ?? 0, 10, 50)
-            .catch(() => [] as any[]),
-          activeFallback,
-        ]);
-
-        const merged = [
-          ...(Array.isArray(fallback) ? fallback : []),
-          ...(Array.isArray(mine) ? mine : []),
-          ...(Array.isArray(avail) ? avail : []),
-        ];
-
-        // Dedupe by id, then newest activity first so brand-new requests sit on top
-        // instead of being pushed under the historical rides.
-        const seen = new Set<string>();
-        data = merged
-          .filter((r: any) => {
-            if (!r?.id || seen.has(String(r.id))) return false;
-            seen.add(String(r.id));
-            return true;
-          })
-          .sort((a: any, b: any) => {
-            const aTime = new Date(a.completed_at || a.created_at || a.pickup_time || 0).getTime() || 0;
-            const bTime = new Date(b.completed_at || b.created_at || b.pickup_time || 0).getTime() || 0;
-            return bTime - aTime;
-          });
-
-        setHasActiveRide(
-          data.some((r: any) => ['accepted', 'in_progress'].includes(String(r.status || '').toLowerCase()))
-        );
+      } else if (activeTab === 'history') {
+        // "History" shows all rides: completed, cancelled, active, and available
+        if (!driverId) {
+          console.warn('[DRIVER_RIDES] No driver ID for history, using fallback');
+          // Fallback to API if driverId not available yet
+          const response = await apiService.getActiveRides().catch(() => ({ rides: [] })) as any;
+          data = response?.rides || [];
+        } else {
+          // Fetch all rides from Supabase (completed, cancelled, active)
+          const allRides = await supabaseService.getDriverAllRides(driverId, 200).catch(() => [] as any[]);
+          data = allRides;
+        }
       } else {
         // Use Supabase directly for history (faster than API)
         if (!driverId) {
@@ -421,7 +388,6 @@ export default function RidesListScreen() {
     const isAvailable = activeTab === 'available';
     const status = String(item.status || '').toLowerCase();
     const statusStyle = getStatusStyle(status);
-    // Unaccepted rides also show up on the All tab, so they stay actionable there.
     const isPendingRequest = status === 'pending' || status === 'dispatched';
     const showAcceptActions = isAvailable || isPendingRequest;
     const isAccepting = acceptingRideId === item.id;

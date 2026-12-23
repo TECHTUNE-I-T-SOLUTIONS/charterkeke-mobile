@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { secureStorage, AUTH_TOKEN_KEY } from './auth';
+import { secureStorage, AUTH_TOKEN_KEY } from './authStorage';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { apiService } from '@/services/api';

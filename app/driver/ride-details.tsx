@@ -955,7 +955,7 @@ const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
 
       <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
         <ScrollView
-          style={styles.contentContainer}
+          style={[styles.contentContainer, { backgroundColor: theme.colors.background }]}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{
             paddingBottom: Math.max(insets.bottom, 0) + scale(100),
@@ -964,10 +964,10 @@ const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
         {/* Header Row */}
         <View style={styles.headerRowContent}>
           <View>
-            <Text style={styles.rideDetailsTitle}>Ride details</Text>
+            <Text style={[styles.rideDetailsTitle, { color: theme.colors.textPrimary }]}>Ride details</Text>
             <View style={styles.dateRow}>
-              <MaterialCommunityIcons name="calendar" size={12} color="#A79B90" />
-              <Text style={styles.rideDetailsDate}>
+              <MaterialCommunityIcons name="calendar" size={12} color={theme.colors.textSecondary} />
+              <Text style={[styles.rideDetailsDate, { color: theme.colors.textSecondary }]}>
                 {new Date(ride?.created_at).toLocaleDateString([], {day: 'numeric', month: 'short', year: 'numeric'})}, {new Date(ride?.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
               </Text>
             </View>
@@ -983,12 +983,12 @@ const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
         </View>
         
         {/* Route Card */}
-        <View style={styles.card}>
+        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <View style={styles.routeCard}>
             <View style={styles.routeTimeline}>
               <View style={[styles.routeDot, { backgroundColor: '#FF9100' }]} />
               <View style={styles.routeLine} />
-              <View style={[styles.routeSquare, { borderColor: '#FAF6F1', backgroundColor: 'transparent' }]} />
+              <View style={[styles.routeSquare, { borderColor: theme.colors.textSecondary, backgroundColor: 'transparent' }]} />
             </View>
             <View style={styles.routeAddresses}>
               <View style={styles.routeAddressBlock}>
@@ -996,27 +996,27 @@ const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
                   <View style={[styles.routeLabelIcon, { backgroundColor: 'rgba(255, 145, 0, 0.15)' }]}>
                     <MaterialCommunityIcons name="map-marker" size={12} color="#FF9100" />
                   </View>
-                  <Text style={styles.routeLabel}>Pickup</Text>
-                  <Text style={styles.routeTime}>{new Date(ride?.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</Text>
+                  <Text style={[styles.routeLabel, { color: theme.colors.textSecondary }]}>Pickup</Text>
+                  <Text style={[styles.routeTime, { color: theme.colors.textSecondary }]}>{new Date(ride?.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</Text>
                 </View>
-                <Text style={styles.routeText} numberOfLines={2}>{ride?.pickup_zone}</Text>
+                <Text style={[styles.routeText, { color: theme.colors.textPrimary }]} numberOfLines={2}>{ride?.pickup_zone}</Text>
               </View>
               <View style={{ height: 16 }} />
               <View style={styles.routeAddressBlock}>
                 <View style={styles.routeLabelRow}>
-                  <View style={[styles.routeLabelIcon, { backgroundColor: 'rgba(255, 255, 255, 0.1)' }]}>
-                    <MaterialCommunityIcons name="map-marker" size={12} color="#FAF6F1" />
+                  <View style={[styles.routeLabelIcon, { backgroundColor: 'rgba(255, 145, 0, 0.15)' }]}>
+                    <MaterialCommunityIcons name="map-marker" size={12} color="#FF9100" />
                   </View>
-                  <Text style={styles.routeLabel}>Dropoff</Text>
+                  <Text style={[styles.routeLabel, { color: theme.colors.textSecondary }]}>Dropoff</Text>
                 </View>
-                <Text style={styles.routeText} numberOfLines={2}>{ride?.destination_zone}</Text>
+                <Text style={[styles.routeText, { color: theme.colors.textPrimary }]} numberOfLines={2}>{ride?.destination_zone}</Text>
               </View>
             </View>
           </View>
         </View>
         
         {/* Stats Card */}
-        <View style={styles.card}>
+        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <View style={styles.statsCard}>
             <View style={styles.statRow}>
               <View style={styles.statItem}>
@@ -1024,8 +1024,8 @@ const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
                   <MaterialCommunityIcons name="router" size={20} color="#FF9100" />
                 </View>
                 <View style={styles.statInfo}>
-                  <Text style={styles.statValue}>{routeLoading ? '...' : (displayDistanceKm > 0 ? `${displayDistanceKm.toFixed(1)} km` : '-')}</Text>
-                  <Text style={styles.statLabel}>Distance</Text>
+                  <Text style={[styles.statValue, { color: theme.colors.textPrimary }]}>{routeLoading ? '...' : (displayDistanceKm > 0 ? `${displayDistanceKm.toFixed(1)} km` : '-')}</Text>
+                  <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>Distance</Text>
                 </View>
               </View>
               <View style={styles.statDivider} />
@@ -1034,10 +1034,10 @@ const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
                   <MaterialCommunityIcons name="clock-outline" size={20} color="#FF9100" />
                 </View>
                 <View style={styles.statInfo}>
-                  <Text style={styles.statValue}>
+                  <Text style={[styles.statValue, { color: theme.colors.textPrimary }]}>
                     {routeLoading ? '...' : shouldShowEta ? (displayEtaMin > 0 ? `${Math.round(displayEtaMin)} min` : '-') : (displayDurationMin > 0 ? `${Math.round(displayDurationMin)} min` : '-')}
                   </Text>
-                  <Text style={styles.statLabel}>{shouldShowEta ? 'ETA' : 'Duration'}</Text>
+                  <Text style={[styles.statLabel, { color: theme.colors.textSecondary }]}>{shouldShowEta ? 'ETA' : 'Duration'}</Text>
                 </View>
               </View>
             </View>
@@ -1076,26 +1076,26 @@ const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
         </View>
 
         {/* Earnings Card */}
-        <View style={styles.card}>
+        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <View style={styles.earningsRow}>
             <View>
-              <Text style={styles.amountLabel}>Total fare</Text>
-              <View style={[styles.paymentMethodBadge, { backgroundColor: '#211913' }]}>
-                 <MaterialCommunityIcons name="cash" size={12} color="#A79B90" />
-                 <Text style={styles.paymentMethodText}>Rider paid</Text>
+              <Text style={[styles.amountLabel, { color: theme.colors.textSecondary }]}>Total fare</Text>
+              <View style={[styles.paymentMethodBadge, { backgroundColor: theme.colors.inputBackground }]}>
+                 <MaterialCommunityIcons name="cash" size={12} color={theme.colors.textSecondary} />
+                 <Text style={[styles.paymentMethodText, { color: theme.colors.textSecondary }]}>Rider paid</Text>
               </View>
             </View>
-            <Text style={styles.amountValue}>
+            <Text style={[styles.amountValue, { color: theme.colors.textPrimary }]}>
               ₦{fareAmount.toLocaleString()}
             </Text>
           </View>
           <View style={styles.earningsDivider} />
           <View style={styles.earningsRow}>
             <View>
-              <Text style={[styles.amountLabel, { color: '#A79B90' }]}>Platform fee</Text>
-              <Text style={[styles.earningsNote, { color: '#A79B90' }]}>15% of total fare</Text>
+              <Text style={[styles.amountLabel, { color: theme.colors.textSecondary }]}>Platform fee</Text>
+              <Text style={[styles.earningsNote, { color: theme.colors.textSecondary }]}>15% of total fare</Text>
             </View>
-            <Text style={[styles.amountValue, { color: '#A79B90' }]}>
+            <Text style={[styles.amountValue, { color: theme.colors.textSecondary }]}>
               -₦{platformFee.toLocaleString()}
             </Text>
           </View>
@@ -1625,12 +1625,12 @@ const styles = StyleSheet.create({
   statusText: { fontSize: scale(9), fontWeight: '800', color: '#fff' },
   fullMapBtn: { position: 'absolute', right: scale(16), bottom: scale(16), zIndex: 20, backgroundColor: 'rgba(23, 17, 13, 0.8)', borderRadius: scale(14), paddingHorizontal: scale(12), paddingVertical: scale(8), flexDirection: 'row', alignItems: 'center', gap: scale(6), elevation: 4 },
   fullMapBtnText: { fontSize: 11, fontWeight: '700', color: '#FAF6F1' },
-  contentContainer: { flex: 1, padding: 16, marginTop: -20, marginBottom: 80, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#0C0908' },
+  contentContainer: { flex: 1, padding: 16, marginTop: -20, marginBottom: 80, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   headerRowContent: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11 },
-  card: { padding: 14, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', backgroundColor: '#17110D', marginBottom: 11, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.03, elevation: 2 },
+  card: { padding: 14, borderRadius: 20, borderWidth: 1, marginBottom: 11, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.03, elevation: 2 },
   rideDetailsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  rideDetailsTitle: { fontSize: 20, fontWeight: '700', color: '#FAF6F1' },
-  rideDetailsDate: { fontSize: 11.5, fontWeight: '500', color: '#A79B90' },
+  rideDetailsTitle: { fontSize: 20, fontWeight: '700' },
+  rideDetailsDate: { fontSize: 11.5, fontWeight: '500' },
   statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },
   statusBadgeText: { fontSize: 11, fontWeight: '700', color: '#fff' },
   routeCard: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 11 },

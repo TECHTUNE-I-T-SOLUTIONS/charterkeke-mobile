@@ -1,15 +1,15 @@
 {
-  "key": "ota-2026-11-16-v2",
-  "title": "Arrival Checks That Finally Match Reality!",
+  "key": "ota-2026-11-16-v3",
+  "title": "Seasonal Cheer & Polished Ride Details!",
   "subtitle": "Here's what's new in this update:",
   "highlights": [
-    "A 500 m arrival tolerance, plus your phone's own GPS error is forgiven - being parked on the dropoff no longer reads as \"1.2 km away\"",
-    "No more phantom distances - a missing or stale location can no longer be measured against a made-up coordinate",
-    "Faster Verify Location on iPhone - the app stops waiting the full 8 seconds once it has a good fix, so the button answers in about a second",
-    "The rider's distance is now a warning, not a block - if their last known position looks far away you are told, but you can still complete the trip",
-    "One rule everywhere - Notify Arrival, Start Trip and Complete Trip now use the same 500 m check and no longer disagree",
-    "Distances under 1 km are shown in metres, and every alert tells you exactly how close you need to be",
-    "Cleaner completed screen - the \"Ride has been Completed\" banner is no longer cut off, with proper spacing above the Go Back button",
-    "Still here from before - fair cancellation windows with a live countdown, cashback reward history, and ride handover instead of cancelling"
+    "Seasonal celebrations - Christmas, New Year, Easter, Eid al-Adha, and Eid al-Fitr bring special overlays and carousels to brighten your app experience",
+    "Dynamic Android app icons - your launcher icon changes to match the season (Christmas, New Year, Easter, Eid al-Adha, Eid al-Fitr)",
+    "Fresh ride details screens - compact, polished layouts with smooth gradient fades between map and details",
+    "Better status visibility - ride status is now a clear badge at the top of the details card, not buried in the map",
+    "Cleaner share and download - share ride details and download receipts from a polished bottom sheet",
+    "Legal acceptance remembered - you won't see the legal documents modal again after accepting all terms",
+    "Support chat layout fixes - keyboard no longer covers your messages when typing",
+    "Still here from before - 500 m GPS-tolerant arrival checks, fair cancellation windows, cashback rewards, and ride handover"
   ]
 }

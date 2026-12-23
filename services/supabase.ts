@@ -28,6 +28,11 @@ class SupabaseService {
     this.supabase = createClient(supabaseUrl, supabaseAnonKey);
   }
 
+  // Public getter for the supabase client
+  get client(): SupabaseClient {
+    return this.supabase;
+  }
+
   // Chat methods
   async subscribeToChat(chatId: string, callback: (message: Message) => void) {
     return this.supabase

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,31 +11,61 @@ import {
   StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getSeasonalConfig, shouldShowOverlay } from '@/utils/seasonalConfig';
+import { SeasonKey, SEASONS } from '@/utils/seasons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const { width, height } = Dimensions.get('window');
+const OVERLAY_SEEN_KEY = 'seasonal-overlay-seen';
 
 interface SeasonalOverlayProps {
+  season?: SeasonKey | null;
   visible?: boolean;
   onClose?: () => void;
 }
 
-export default function SeasonalOverlay({ visible: propVisible, onClose }: SeasonalOverlayProps) {
+export default function SeasonalOverlay({ season: propSeason, visible: propVisible, onClose }: SeasonalOverlayProps) {
   const [visible, setVisible] = useState(false);
-  const [fadeAnim] = useState(new Animated.Value(0));
-  const [scaleAnim] = useState(new Animated.Value(0.9));
-  const config = getSeasonalConfig();
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const scaleAnim = useRef(new Animated.Value(0.9)).current;
   const insets = useSafeAreaInsets();
 
   useEffect(() => {
-    const shouldShow = shouldShowOverlay();
-    if (propVisible !== undefined) {
-      setVisible(propVisible);
-    } else {
-      setVisible(shouldShow);
-    }
-  }, [propVisible]);
+    const checkOverlaySeen = async () => {
+      const currentSeason = propSeason;
+      
+      if (!currentSeason) {
+        setVisible(false);
+        return;
+      }
+
+      if (propVisible !== undefined) {
+        setVisible(propVisible);
+        return;
+      }
+
+      // Check if the user has already seen the overlay for this season
+      try {
+        const seenSeason = await AsyncStorage.getItem(OVERLAY_SEEN_KEY);
+
+        // If user has already seen this season's overlay
+        if (seenSeason === currentSeason) {
+          setVisible(false);
+          return;
+        }
+
+        // Show the overlay and mark it as seen
+        setVisible(true);
+        await AsyncStorage.setItem(OVERLAY_SEEN_KEY, currentSeason);
+      } catch (error) {
+        console.error('Error checking overlay seen status:', error);
+        // Show overlay anyway if there's an error
+        setVisible(true);
+      }
+    };
+
+    checkOverlaySeen();
+  }, [propSeason, propVisible]);
 
   useEffect(() => {
     if (visible) {
@@ -86,11 +116,12 @@ export default function SeasonalOverlay({ visible: propVisible, onClose }: Seaso
     });
   };
 
-  if (!visible || !config.overlay.webp) {
+  if (!visible || !propSeason) {
     return null;
   }
 
-  const overlaySource = typeof config.overlay.webp === 'string' ? { uri: config.overlay.webp } : config.overlay.webp;
+  const seasonConfig = SEASONS[propSeason];
+  const overlaySource = typeof seasonConfig.overlay === 'string' ? { uri: seasonConfig.overlay } : seasonConfig.overlay;
 
   return (
     <Modal

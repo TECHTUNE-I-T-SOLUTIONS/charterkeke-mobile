@@ -38,12 +38,14 @@ import { setNavigationRef } from '@/services/navigationService';
 import { HomeSkeleton } from '@/components/HomeSkeleton';
 import SupportFloatingWidget from '@/components/SupportFloatingWidget';
 import SeasonalOverlay from '@/components/SeasonalOverlay';
+import SeasonParticles from '@/components/SeasonParticles';
 import { TourStep, TourTarget, useGuidedTour } from '@/components/GuidedTour';
 import { getTourStorageKey } from '@/utils/appTour';
 import { formatCurrency } from '@/utils/formatting';
 import { BRAND, COLORS } from '@/utils/colors';
 import { useAutoUpdateCheck } from '@/hooks/useAutoUpdateCheck';
 import { useSeasonalIcon } from '@/hooks/useSeasonalIcon';
+import { useSeason } from '@/hooks/useSeason';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   fetchOpenHandovers,
@@ -171,12 +173,14 @@ export default function DriverHomeScreen() {
   const { user, isAuthenticated, logout } = useAuth();
   const { currentLocation, hasLocationPermission, requestLocationPermission } = useLocation();
   const { theme, mode, toggleTheme } = useTheme();
-  const { unreadCount, resetUnreadCount, incrementUnreadCount } = useNotificationBadge();
+  const { unreadCount, resetUnreadCount, incrementUnreadCount, setUnreadCount } = useNotificationBadge();
 
   // Auto-check for updates on app startup
   useAutoUpdateCheck(true);
   // Enable seasonal app icon switching (Android only)
   useSeasonalIcon();
+  // Get current season for particles and overlay
+  const { season } = useSeason();
 
   const [refreshing, setRefreshing] = useState(false);
   const [isOnline, setIsOnline] = useState(false);
@@ -439,7 +443,7 @@ export default function DriverHomeScreen() {
       // Store driverId for use in other functions
       setDriverId(driverId);
 
-      const [details, status] = await Promise.all([
+      const [details, status, notifications] = await Promise.all([
         supabaseService.getDriverDetails(driverId).catch((err) => {
           console.warn('[DRIVER-HOME] getDriverDetails failed:', err?.message || err);
           return { driver: {} };
@@ -448,7 +452,18 @@ export default function DriverHomeScreen() {
           console.warn('[DRIVER-HOME] getDriverStatus failed:', err?.message || err);
           return { availability_status: 'offline' };
         }),
+        apiService.get('/driver/notifications').catch((err) => {
+          console.warn('[DRIVER-HOME] getNotifications failed:', err?.message || err);
+          return [];
+        }),
       ]);
+
+      if (!isMountedRef.current) return;
+
+      // Update unread count from notifications
+      const notificationData = (notifications as any)?.notifications || notifications || [];
+      const unreadCount = Array.isArray(notificationData) ? notificationData.filter((n: any) => !n.read).length : 0;
+      setUnreadCount(unreadCount);
 
       if (!isMountedRef.current) return;
 
@@ -788,16 +803,22 @@ export default function DriverHomeScreen() {
 
   const promoSlides = useMemo<HomePromoSlide[]>(() => ([
     {
-      id: 'driver-promo-1',
-      image: require('@assets/Carousel1.png'),
+      id: 'driver-promo-alerts',
+      image: require('@assets/carousel_alerts.webp'),
       onPress: () => router.push('/driver/rides'),
-      accessibilityLabel: 'Open driver ride requests',
+      accessibilityLabel: 'View ride alerts',
     },
     {
-      id: 'driver-promo-2',
-      image: require('@assets/Carousel2.png'),
+      id: 'driver-promo-book',
+      image: require('@assets/carousel_book.webp'),
       onPress: () => router.push('/driver/rides'),
-      accessibilityLabel: 'View Charter Keke driver rides',
+      accessibilityLabel: 'Book a ride',
+    },
+    {
+      id: 'driver-promo-share',
+      image: require('@assets/carousel_share.webp'),
+      onPress: () => router.push('/driver/rides'),
+      accessibilityLabel: 'Share your ride',
     },
   ]), [router]);
 
@@ -828,9 +849,14 @@ export default function DriverHomeScreen() {
               >
                 <MaterialCommunityIcons name="bell-outline" size={20} color={theme.colors.textPrimary} />
                 {unreadCount > 0 && (
-                  <View style={[styles.badge, { backgroundColor: BRAND.primary }]}>
-                    <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
-                  </View>
+                  <>
+                    <View style={[styles.badge, { backgroundColor: BRAND.primary }]}>
+                      <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+                    </View>
+                    <View style={styles.newBanner}>
+                      <Text style={styles.newBannerText}>NEW</Text>
+                    </View>
+                  </>
                 )}
               </TouchableOpacity>
             </TourTarget>
@@ -1341,7 +1367,8 @@ export default function DriverHomeScreen() {
         </View>
       </Modal>
 
-      <SeasonalOverlay />
+      <SeasonParticles season={season} />
+      <SeasonalOverlay season={season} />
     </View>
   );
 }
@@ -1371,6 +1398,8 @@ const styles = StyleSheet.create({
   iconBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', position: 'relative' },
   badge: { position: 'absolute', top: -6, right: -4, width: 24, height: 24, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
   badgeText: { fontSize: 10, fontWeight: '700', color: '#fff' },
+  newBanner: { position: 'absolute', top: -4, left: -4, backgroundColor: BRAND.primary, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4 },
+  newBannerText: { fontSize: 8, fontWeight: '700', color: '#000' },
   profileBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: BRAND.primary, padding: 1 },
   profileImage: { width: '100%', height: '100%', borderRadius: 20 },
   statusCard: { padding: 10, borderRadius: 16, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', shadowColor: '#000', shadowOpacity: 0.05, shadowOffset: { width: 0, height: 4 }, elevation: 4 },

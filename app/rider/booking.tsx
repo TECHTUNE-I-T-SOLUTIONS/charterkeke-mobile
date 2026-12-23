@@ -41,7 +41,9 @@ import { setRiderBottomNavHidden, resetRiderBottomNav } from '@/services/uiChrom
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MapboxMap, MapboxMarker } from '@/components/MapboxMap';
 import SeasonalOverlay from '@/components/SeasonalOverlay';
+import SeasonParticles from '@/components/SeasonParticles';
 import { useSeasonalIcon } from '@/hooks/useSeasonalIcon';
+import { useSeason } from '@/hooks/useSeason';
 import bookingStyles, { mapDarkStyle } from './booking.styles';
 import { SPACING, RADIUS, TYPE } from '@/constants/design';
 
@@ -176,6 +178,8 @@ export default function BookingScreen() {
 
   // Enable seasonal app icon switching (Android only)
   useSeasonalIcon();
+  // Get current season for particles and overlay
+  const { season } = useSeason();
 
   // Debounced search
   const pickupSearchTimer = useRef<number | null>(null);
@@ -1669,7 +1673,8 @@ export default function BookingScreen() {
         onDismiss={() => setToast({ ...toast, visible: false })}
       />
 
-      <SeasonalOverlay />
+      <SeasonParticles season={season} />
+      <SeasonalOverlay season={season} />
 
       {/* Map Picker Modal removed – using inline map picker instead */}
     </View>

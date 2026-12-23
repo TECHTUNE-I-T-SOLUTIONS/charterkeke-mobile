@@ -1,9 +1,13 @@
-import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { jwtDecode } from 'jwt-decode';
 import { apiService } from './api';
 import { cacheService } from './cache';
 import { Platform } from 'react-native';
+import { secureStorage as secureStorageImpl, TOKENS_KEY, AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY } from './authStorage';
+
+// Re-export for backward compatibility
+export const secureStorage = secureStorageImpl;
 
 interface TokenPayload {
   sub: string;
@@ -15,99 +19,7 @@ interface TokenPayload {
 
 const SESSION_LIFESPAN_MS = 365 * 2 * 24 * 60 * 60 * 1000; // 2 years
 const REFRESH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // Refresh during the final month
-
-// SecureStore has a 2048 byte limit - chunk large values like PharmaGo does
-const CHUNK_SIZE = 1800;
-const APP_PREFIX = 'charterkeke.';
-export const TOKENS_KEY = `${APP_PREFIX}auth.tokens`;
-export const AUTH_TOKEN_KEY = `${APP_PREFIX}auth.accessToken`;
-export const REFRESH_TOKEN_KEY = `${APP_PREFIX}auth.refreshToken`;
-const BACKUP_TOKENS_KEY = `${APP_PREFIX}auth.tokens.backup`;
-
-/** Helper to generate chunk keys */
-const countKey = (key: string) => `${key}.chunks`;
-const chunkKey = (key: string, i: number) => `${key}.${i}`;
-
-/** Clear all chunks for a key */
-async function clearChunks(key: string) {
-  try {
-    const raw = await SecureStore.getItemAsync(countKey(key));
-    const count = raw ? Number(raw) : 0;
-    if (!count) return;
-    await Promise.all(
-      Array.from({ length: count }, (_, i) => SecureStore.deleteItemAsync(chunkKey(key, i)))
-    );
-    await SecureStore.deleteItemAsync(countKey(key));
-  } catch (error) {
-    console.warn('[AUTH] Failed to clear chunks:', error);
-  }
-}
-
-/** Robust storage adapter that chunks large values (from PharmaGo) */
-export const secureStorage = {
-  async getItem(key: string): Promise<string | null> {
-    try {
-      const raw = await SecureStore.getItemAsync(countKey(key));
-      if (raw) {
-        const count = Number(raw);
-        const parts = await Promise.all(
-          Array.from({ length: count }, (_, i) => SecureStore.getItemAsync(chunkKey(key, i)))
-        );
-        // A missing part means a partial write; treat the whole value as absent
-        return parts.some((p) => p === null) ? null : parts.join('');
-      }
-      return await SecureStore.getItemAsync(key);
-    } catch (error) {
-      console.warn('[AUTH] SecureStore getItem failed, trying fallback:', error);
-      // Fallback to AsyncStorage backup
-      try {
-        return await AsyncStorage.getItem(`${key}.fallback`);
-      } catch {
-        return null;
-      }
-    }
-  },
-
-  async setItem(key: string, value: string): Promise<void> {
-    try {
-      await clearChunks(key);
-      if (value.length <= CHUNK_SIZE) {
-        await SecureStore.setItemAsync(key, value);
-        // Also save to AsyncStorage as backup
-        await AsyncStorage.setItem(`${key}.fallback`, value);
-        return;
-      }
-      await SecureStore.deleteItemAsync(key);
-      const chunks: string[] = [];
-      for (let i = 0; i < value.length; i += CHUNK_SIZE) {
-        chunks.push(value.slice(i, i + CHUNK_SIZE));
-      }
-      await Promise.all(chunks.map((c, i) => SecureStore.setItemAsync(chunkKey(key, i), c)));
-      await SecureStore.setItemAsync(countKey(key), String(chunks.length));
-      // Save complete value to AsyncStorage as backup
-      await AsyncStorage.setItem(`${key}.fallback`, value);
-    } catch (error) {
-      console.warn('[AUTH] SecureStore setItem failed, using AsyncStorage fallback:', error);
-      // Fallback to AsyncStorage only
-      await AsyncStorage.setItem(`${key}.fallback`, value);
-    }
-  },
-
-  async removeItem(key: string): Promise<void> {
-    try {
-      await clearChunks(key);
-      await SecureStore.deleteItemAsync(key);
-    } catch (error) {
-      console.warn('[AUTH] SecureStore removeItem failed:', error);
-    }
-    // Always clear the fallback
-    try {
-      await AsyncStorage.removeItem(`${key}.fallback`);
-    } catch (error) {
-      console.warn('[AUTH] Failed to clear fallback:', error);
-    }
-  },
-};
+const BACKUP_TOKENS_KEY = 'charterkeke.auth.tokens.backup';
 
 class AuthService {
   private currentUser: any = null;

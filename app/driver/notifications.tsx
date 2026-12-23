@@ -256,25 +256,18 @@ export default function NotificationsScreen() {
       <SafeAreaView style={{ flex: 1 }}>
         {/* Fixed Header */}
         <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flex: 1 }}>
+          <View style={styles.headerTopRow}>
             <Text style={[styles.headerTitle, { color: theme.colors.textPrimary }]}>Notifications</Text>
             {notifications.filter(n => !n.read).length > 0 && (
               <TouchableOpacity
                 onPress={handleMarkAllAsRead}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                  borderRadius: 8,
-                  backgroundColor: BRAND.primary,
-                }}
+                style={styles.markAllReadBtn}
               >
-                <Text style={{ color: '#000', fontSize: 12, fontWeight: '600' }}>
-                  Mark all read
-                </Text>
+                <Text style={styles.markAllReadText}>Mark all read</Text>
               </TouchableOpacity>
             )}
           </View>
-          <Text style={[styles.headerCount, { color: theme.colors.textSecondary, marginTop: 4 }]}>
+          <Text style={[styles.headerCount, { color: theme.colors.textSecondary }]}>
             {notifications.length} total {notifications.filter(n => !n.read).length > 0 ? `• ${notifications.filter(n => !n.read).length} new` : ''}
           </Text>
         </View>
@@ -303,7 +296,11 @@ export default function NotificationsScreen() {
                       {date}
                     </Text>
                     <View style={{ gap: 8 }}>
-                      {dateNotifications.map((notification) => renderNotificationItem({ item: notification }))}
+                      {dateNotifications.map((notification) => (
+                        <React.Fragment key={notification.id}>
+                          {renderNotificationItem({ item: notification })}
+                        </React.Fragment>
+                      ))}
                     </View>
                   </View>
                 ))}
@@ -320,11 +317,29 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   header: {
     paddingHorizontal: 18,
-    paddingVertical: 12,
+    paddingVertical: 16,
     borderBottomWidth: 1,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
   },
   headerTitle: { fontSize: 24, fontWeight: '700' },
   headerCount: { fontSize: 13 },
+  markAllReadBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    backgroundColor: '#FF9100',
+  },
+  markAllReadText: {
+    color: '#000',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   emptyState: { alignItems: 'center', paddingVertical: 60 },
   emptyIcon: { width: 80, height: 80, borderRadius: 40, justifyContent: 'center', alignItems: 'center', marginBottom: 16 },

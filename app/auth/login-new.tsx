@@ -29,41 +29,45 @@ const { width } = Dimensions.get('window');
 const scale = (size: number) => (width / 375) * size;
 
 // InputField component moved outside to prevent re-creation on every render
-const InputField = React.memo(({ 
-  label, 
-  value, 
-  onChangeText, 
-  error, 
-  icon, 
-  secureTextEntry, 
-  fieldKey, 
-  rightIcon, 
+const InputField = React.memo(function InputField({
+  label,
+  value,
+  onChangeText,
+  error,
+  icon,
+  secureTextEntry,
+  fieldKey,
+  rightIcon,
   onRightPress,
   isFocused,
   onFocus,
   onBlur,
   theme,
   placeholder,
-  keyboardType
-}: any) => {
+  keyboardType,
+  returnKeyType,
+  onSubmitEditing,
+  inputRef,
+}: any) {
   return (
     <View style={styles.inputGroup}>
       <Text style={[styles.label, { color: theme.colors.textSecondary }]}>{label}</Text>
       <View style={[
         styles.inputContainer,
-        { 
+        {
           backgroundColor: theme.colors.inputBackground,
           borderColor: error ? theme.colors.error : (isFocused ? BRAND.primary : theme.colors.inputBorder),
           borderWidth: isFocused ? 1.5 : 1,
         }
       ]}>
-        <MaterialCommunityIcons 
-          name={icon} 
-          size={20} 
-          color={isFocused ? BRAND.primary : theme.colors.textTertiary} 
+        <MaterialCommunityIcons
+          name={icon}
+          size={20}
+          color={isFocused ? BRAND.primary : theme.colors.textTertiary}
           style={styles.inputIcon}
         />
         <TextInput
+          ref={inputRef}
           style={[styles.input, { color: theme.colors.textPrimary }]}
           value={value}
           onChangeText={onChangeText}
@@ -73,6 +77,10 @@ const InputField = React.memo(({
           onBlur={onBlur}
           placeholder={placeholder}
           keyboardType={keyboardType}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
+          autoCapitalize="none"
+          autoCorrect={false}
         />
         {rightIcon && (
           <TouchableOpacity onPress={onRightPress} style={styles.rightIcon}>
@@ -100,6 +108,8 @@ export default function LoginScreen() {
   const [legalDocument, setLegalDocument] = useState<any>(null);
   const [legalLoading, setLegalLoading] = useState(false);
   const [legalError, setLegalError] = useState<string | null>(null);
+
+  const passwordInputRef = useRef<TextInput>(null);
 
   const openLegalDocument = useCallback(async (slug: 'terms' | 'privacy' | 'agreement') => {
     setLegalModal(slug);
@@ -205,11 +215,11 @@ export default function LoginScreen() {
               </Text>
 
               <View style={[styles.formCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-                <InputField 
-                  label="Phone Number (with country code +234)" 
-                  value={phone} 
-                  onChangeText={(text: string) => setPhone(normalizePhoneInput(text))} 
-                  icon="phone-outline" 
+                <InputField
+                  label="Phone Number (with country code +234)"
+                  value={phone}
+                  onChangeText={(text: string) => setPhone(normalizePhoneInput(text))}
+                  icon="phone-outline"
                   fieldKey="phone"
                   error={errors.phone}
                   isFocused={focusedInput === 'phone'}
@@ -218,14 +228,16 @@ export default function LoginScreen() {
                   theme={theme}
                   placeholder="+234 80 1234 5678"
                   keyboardType="phone-pad"
+                  returnKeyType="next"
+                  onSubmitEditing={() => passwordInputRef.current?.focus()}
                 />
-                
-                <InputField 
-                  label="Password" 
-                  value={password} 
-                  onChangeText={setPassword} 
-                  icon="lock-outline" 
-                  secureTextEntry={!showPassword} 
+
+                <InputField
+                  label="Password"
+                  value={password}
+                  onChangeText={setPassword}
+                  icon="lock-outline"
+                  secureTextEntry={!showPassword}
                   fieldKey="password"
                   error={errors.password}
                   isFocused={focusedInput === 'password'}
@@ -236,6 +248,9 @@ export default function LoginScreen() {
                   keyboardType="default"
                   rightIcon={showPassword ? "eye-off-outline" : "eye-outline"}
                   onRightPress={() => setShowPassword(!showPassword)}
+                  returnKeyType="done"
+                  onSubmitEditing={handleLogin}
+                  inputRef={passwordInputRef}
                 />
 
                 <TouchableOpacity 

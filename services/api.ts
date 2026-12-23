@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { secureStorage, AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY, TOKENS_KEY } from './auth';
+import { secureStorage, AUTH_TOKEN_KEY, REFRESH_TOKEN_KEY, TOKENS_KEY } from './authStorage';
 import { API_CONFIG } from '@utils/constants';
 
 class APIService {

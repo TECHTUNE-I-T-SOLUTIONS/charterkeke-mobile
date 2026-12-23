@@ -43,14 +43,9 @@ export default function HomePromoCarousel({ slides, style }: Props) {
   const useSeasonal = shouldUseSeasonalCarousel();
   const seasonalConfig = getSeasonalConfig();
 
-  // If seasonal carousel is active, override slides with seasonal content
-  const effectiveSlides = useSeasonal && seasonalConfig.carousel.webp
-    ? [{
-        id: 'seasonal',
-        image: seasonalConfig.carousel.webp,
-        accessibilityLabel: 'Seasonal promotion',
-      }]
-    : slides;
+  // Always use the provided slides (don't override with seasonal content)
+  // Seasonal content is only shown in the overlay, not in the carousel
+  const effectiveSlides = slides;
 
   useEffect(() => {
     if (effectiveSlides.length <= 1) return;
