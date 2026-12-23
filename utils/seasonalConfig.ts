@@ -12,12 +12,10 @@ export interface SeasonalConfig {
   season: Season;
   overlay: {
     webp: ImageSourcePropType;
-    gif?: ImageSourcePropType;
     poster?: ImageSourcePropType;
   };
   carousel: {
     webp: ImageSourcePropType;
-    gif?: ImageSourcePropType;
     poster?: ImageSourcePropType;
   };
   androidIcon: string;
@@ -75,12 +73,10 @@ export function getSeasonalConfig(): SeasonalConfig {
       season: 'christmas',
       overlay: {
         webp: require('../assets/overlay_christmas.webp') as ImageSourcePropType,
-        gif: require('../assets/overlay_christmas.gif') as ImageSourcePropType,
         poster: require('../assets/overlay_christmas_poster.webp') as ImageSourcePropType,
       },
       carousel: {
         webp: require('../assets/overlay_detty_december.webp') as ImageSourcePropType,
-        gif: require('../assets/overlay_detty_december.gif') as ImageSourcePropType,
         poster: require('../assets/overlay_detty_december_poster.webp') as ImageSourcePropType,
       },
       androidIcon: '../assets/icon_1024_december.png',
@@ -90,12 +86,10 @@ export function getSeasonalConfig(): SeasonalConfig {
       season: 'new_year',
       overlay: {
         webp: require('../assets/overlay_new_year.webp') as ImageSourcePropType,
-        gif: require('../assets/overlay_new_year.gif') as ImageSourcePropType,
         poster: require('../assets/overlay_new_year_poster.webp') as ImageSourcePropType,
       },
       carousel: {
         webp: require('../assets/overlay_new_year.webp') as ImageSourcePropType,
-        gif: require('../assets/overlay_new_year.gif') as ImageSourcePropType,
         poster: require('../assets/overlay_new_year_poster.webp') as ImageSourcePropType,
       },
       androidIcon: '../assets/icon_1024_december.png',
