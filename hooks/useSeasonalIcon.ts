@@ -22,15 +22,15 @@ export function useSeasonalIcon() {
         
         if (NativeModules?.AppIconSwitcher) {
           const aliasName = season === 'christmas' 
-            ? 'com.charterkeke.mobile.MainActivity-Christmas'
+            ? 'com.charterkeke.mobile.MainActivityChristmas'
             : season === 'new_year'
-            ? 'com.charterkeke.mobile.MainActivity-NewYear'
+            ? 'com.charterkeke.mobile.MainActivityNewYear'
             : season === 'easter'
-            ? 'com.charterkeke.mobile.MainActivity-Easter'
+            ? 'com.charterkeke.mobile.MainActivityEaster'
             : season === 'eid_al_adha'
-            ? 'com.charterkeke.mobile.MainActivity-EidAlAdha'
+            ? 'com.charterkeke.mobile.MainActivityEidAlAdha'
             : season === 'eid_al_fitr'
-            ? 'com.charterkeke.mobile.MainActivity-EidAlFitr'
+            ? 'com.charterkeke.mobile.MainActivityEidAlFitr'
             : 'com.charterkeke.mobile.MainActivity';
           
           await NativeModules.AppIconSwitcher.setAppIcon(aliasName);
